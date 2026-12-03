@@ -1,0 +1,11 @@
+{
+  "name": "pet-workbench-dsh",
+  "version": "0.1.0",
+  "description": "Local pet authoring tools for DeepSeek Harness; no model calls or production deployment.",
+  "private": true,
+  "type": "module",
+  "main": "plugin.mjs",
+  "files": ["plugin.mjs", "bridge.cjs", "README.md"],
+  "engines": {"node": ">=24.9.0"},
+  "peerDependencies": {"@deepseek-ai/dsh-tools": "0.2.2-rc.5", "@deepseek-ai/schemastery": "~3.19.0"}
+}

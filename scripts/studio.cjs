@@ -1,0 +1,417 @@
+#!/usr/bin/env node
+const fs = require("node:fs"),
+  path = require("node:path"),
+  http = require("node:http"),
+  crypto = require("node:crypto"),
+  { Studio, fail } = require("./lib/store.cjs"),
+  { labels } = require("./lib/prompts.cjs");
+const args = process.argv.slice(2),
+  cmd = args.shift() || "help",
+  opt = (name) => {
+    const i = args.findIndex((a) => a === name || a.startsWith(name + "="));
+    return i < 0
+      ? undefined
+      : args[i].includes("=")
+        ? args[i].slice(args[i].indexOf("=") + 1)
+        : args[i + 1];
+  },
+  skill = path.resolve(__dirname, ".."),
+  repo = path.resolve(skill, "../.."),
+  home = path.resolve(
+    opt("--workspace") ||
+      process.env.PET_STUDIO_HOME ||
+      (fs.existsSync(path.join(repo, "learn-fun-local/package.json"))
+        ? path.join(repo, "learn-fun-local/.private/pet-production-studio")
+        : path.join(process.cwd(), ".pet-production")),
+  ),
+  out = (x) => console.log(JSON.stringify(x, null, 2));
+const input = () =>
+  opt("--json")
+    ? JSON.parse(opt("--json"))
+    : opt("--input")
+      ? JSON.parse(fs.readFileSync(path.resolve(opt("--input"))))
+      : {};
+if (cmd === "help") {
+  console.log(`宠物生产台 / Node 22+，不安装npm依赖
+node scripts/studio.cjs serve [--workspace DIR] [--port 13120]
+node scripts/studio.cjs create --input brief.json [--workspace DIR]
+node scripts/studio.cjs list | show --id ID | next [--id ID]
+node scripts/studio.cjs claim --id ID --json '{"jobId":"...","worker":"..."}'
+node scripts/studio.cjs work --worker AI_NAME [--id ID] [--kind image]
+node scripts/studio.cjs heartbeat | finish --input worker-progress.json
+node scripts/studio.cjs upload --id ID --file ARTIFACT --input attachment.json
+node scripts/studio.cjs activity
+node scripts/studio.cjs record --id ID --input progress.json
+node scripts/studio.cjs attach --id ID --file ARTIFACT --json '{"kind":"image","slot":"adult","source":"tool/task"}'
+node scripts/studio.cjs review --id ID --input review.json
+node scripts/studio.cjs publish --id ID | unpublish --id ID
+node scripts/studio.cjs export --id ID --out EMPTY_DIR
+node scripts/studio.cjs doctor | account --provider superdesign [--open]
+所有操作可用 --workspace DIR。上架仅写本地作品库；生产部署另行授权。`);
+  process.exit(0);
+}
+function doctor() {
+  let ffprobe = false;
+  try {
+    require("./lib/media.cjs").command("ffprobe", ["-version"]);
+    ffprobe = true;
+  } catch {}
+  return {
+    node: process.version,
+    workspace: home,
+    ffprobe,
+    nativeImageGeneration: "由当前AI检查自己的工具清单；本机探测不冒充可用",
+    providers: [
+      { id: "native", account: "使用宿主已授权的图片生成工具；通常无需另注册" },
+      {
+        id: "superdesign",
+        account: "复用CLI已有登录；没有账号时走官方登录/注册，验证码由本人完成",
+        url: "https://superdesign.dev",
+      },
+    ],
+  };
+}
+if (cmd === "doctor") {
+  out(doctor());
+  process.exit(0);
+}
+if (cmd === "account") {
+  if (opt("--provider") !== "superdesign") fail("支持的外部注册入口为superdesign");
+  const url = "https://superdesign.dev";
+  if (args.includes("--open")) {
+    const cp = require("node:child_process");
+    if (process.platform === "win32")
+      cp.execFileSync(
+        "powershell.exe",
+        ["-NoProfile", "-Command", "Start-Process -WindowStyle Hidden 'https://superdesign.dev'"],
+        { windowsHide: true },
+      );
+    else
+      cp.spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], {
+        detached: true,
+        stdio: "ignore",
+      }).unref();
+  }
+  out({
+    state: "awaiting-real-provider-authentication",
+    url,
+    note: "这里只打开官方入口，未假报已注册/已授权；AI按references/providers.md检测CLI真实状态。",
+  });
+  process.exit(0);
+}
+const store = new Studio(home),
+  workers = new (require("./lib/workers.cjs").Workers)(store),
+  id = opt("--id");
+function demo() {
+  const source = path.join(skill, "assets/examples");
+  if (!fs.existsSync(source)) fail("此开发副本尚未装入样例；可用import-academy导入实际素材");
+  return store.lock(() => {
+    const result = [];
+    for (const row of fs
+      .readdirSync(source, { withFileTypes: true })
+      .filter((d) => d.isDirectory())) {
+      const dir = path.join(source, row.name),
+        p = JSON.parse(fs.readFileSync(path.join(dir, "project.json"))),
+        dest = store.file(p.id);
+      if (fs.existsSync(dest)) {
+        result.push({ id: p.id, state: "preserved-existing" });
+        continue;
+      }
+      for (const a of p.assets) {
+        const f = path.resolve(dir, a.file);
+        if (
+          !f.startsWith(dir + path.sep) ||
+          fs.lstatSync(f).isSymbolicLink() ||
+          crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex") !== a.sha256
+        )
+          fail("样例素材校验失败");
+      }
+      for (const a of p.assets) {
+        const d = path.resolve(path.dirname(dest), a.file);
+        fs.mkdirSync(path.dirname(d), { recursive: true });
+        fs.copyFileSync(path.join(dir, a.file), d, fs.constants.COPYFILE_EXCL);
+      }
+      fs.writeFileSync(dest, JSON.stringify(p, null, 2) + "\n", { flag: "wx" });
+      result.push({ id: p.id, state: "imported-real-history", assets: p.assets.length });
+    }
+    return result;
+  });
+}
+async function serve() {
+  const csrf = crypto.randomBytes(24).toString("hex"),
+    capabilities = doctor(),
+    mime = {
+      ".html": "text/html; charset=utf-8",
+      ".js": "application/javascript; charset=utf-8",
+      ".css": "text/css; charset=utf-8",
+      ".png": "image/png",
+      ".webp": "image/webp",
+      ".mp4": "video/mp4",
+      ".json": "application/json",
+      ".svg": "image/svg+xml",
+    },
+    assets = path.join(skill, "assets"),
+    json = (res, status, data) => {
+      res.writeHead(status, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(JSON.stringify(data));
+    };
+  let port;
+  const readBody = async (req) => {
+    let size = 0,
+      parts = [];
+    for await (const b of req) {
+      size += b.length;
+      if (size > 1048576) fail("请求过大", 413);
+      parts.push(b);
+    }
+    return parts.length ? JSON.parse(Buffer.concat(parts)) : {};
+  };
+  const file = (req, res, target) => {
+    const stat = fs.statSync(target),
+      ext = path.extname(target),
+      headers = {
+        "Content-Type": mime[ext] || "application/octet-stream",
+        "X-Content-Type-Options": "nosniff",
+        "Accept-Ranges": "bytes",
+        "Cache-Control":
+          ext === ".mp4" || ext === ".webp" || ext === ".png" ? "private, max-age=300" : "no-store",
+      };
+    let start = 0,
+      end = stat.size - 1,
+      status = 200;
+    const match = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+    if (req.headers.range && !match) {
+      res.writeHead(416, { "Content-Range": "bytes */" + stat.size });
+      return res.end();
+    }
+    if (match) {
+      start = Number(match[1]);
+      end = match[2] ? Math.min(Number(match[2]), end) : end;
+      if (start > end || start >= stat.size) {
+        res.writeHead(416, { "Content-Range": "bytes */" + stat.size });
+        return res.end();
+      }
+      status = 206;
+      headers["Content-Range"] = `bytes ${start}-${end}/${stat.size}`;
+    }
+    headers["Content-Length"] = end - start + 1;
+    res.writeHead(status, headers);
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(target, { start, end }).pipe(res);
+  };
+  const server = http.createServer(async (req, res) => {
+    try {
+      if (req.headers.host !== "127.0.0.1:" + port) fail("仅允许本机127.0.0.1访问", 403);
+      const url = new URL(req.url, "http://127.0.0.1:" + port),
+        route = url.pathname;
+      if (
+        ["POST", "PUT"].includes(req.method) &&
+        ((req.headers.origin && req.headers.origin !== "http://127.0.0.1:" + port) ||
+          req.headers["x-studio-csrf"] !== csrf)
+      )
+        fail("本地操作验证失败，请从工作台操作", 403);
+      if (req.method === "GET" && route === "/api/state")
+        return json(res, 200, {
+          csrf,
+          projects: store.list().map((p) => store.status(p)),
+          labels,
+          doctor: capabilities,
+        });
+      if (req.method === "GET" && route === "/api/next") {
+        const projects = store
+          .list()
+          .filter((p) => !url.searchParams.get("id") || p.id === url.searchParams.get("id"));
+        return json(
+          res,
+          200,
+          projects.flatMap((p) =>
+            store
+              .status(p)
+              .jobs.filter((j) => j.ready)
+              .map((j) => ({ projectId: p.id, projectRevision: p.revision, ...j })),
+          ),
+        );
+      }
+      if (req.method === "GET" && route === "/api/activity")
+        return json(res, 200, workers.activity());
+      if (req.method === "POST" && route === "/api/workers/claim-next")
+        return json(res, 200, workers.claimNext(await readBody(req)));
+      if (req.method === "POST" && route === "/api/workers/heartbeat")
+        return json(res, 200, workers.touch(await readBody(req)));
+      if (req.method === "POST" && route === "/api/workers/finish")
+        return json(res, 200, workers.touch(await readBody(req), true));
+      const media = /^\/media\/([a-z0-9-]+)\/([a-f0-9-]+)$/.exec(route);
+      if (["GET", "HEAD"].includes(req.method) && media) {
+        const p = store.read(media[1]),
+          a = p.assets.find((a) => a.id === media[2]);
+        if (!a) fail("素材不存在", 404);
+        return file(req, res, store.assetFile(p, a));
+      }
+      const upload = /^\/api\/projects\/([a-z0-9-]+)\/upload$/.exec(route);
+      if (req.method === "PUT" && upload) {
+        const ext = path.extname(url.searchParams.get("name") || "").toLowerCase();
+        if (![".png", ".webp", ".mp4"].includes(ext)) fail("只支持PNG/WebP/MP4");
+        const dir = path.join(home, "uploads");
+        fs.mkdirSync(dir, { recursive: true });
+        const temp = path.join(dir, crypto.randomUUID() + ext);
+        let fd,
+          size = 0;
+        try {
+          fd = fs.openSync(temp, "wx");
+          for await (const b of req) {
+            size += b.length;
+            if (size > 32 * 1024 * 1024) fail("单个素材不能超过32MB", 413);
+            fs.writeSync(fd, b);
+          }
+          fs.closeSync(fd);
+          fd = null;
+          const p = store.attach(
+            upload[1],
+            {
+              kind: url.searchParams.get("kind"),
+              slot: url.searchParams.get("slot"),
+              revision: url.searchParams.has("revision")
+                ? url.searchParams.get("revision")
+                : undefined,
+              source: "local-browser-upload",
+              jobId: url.searchParams.get("jobId") || undefined,
+              workerId: url.searchParams.get("workerId") || undefined,
+              lease: url.searchParams.get("lease") || undefined,
+            },
+            temp,
+          );
+          if (url.searchParams.get("workerId"))
+            workers.touch({
+              workerId: url.searchParams.get("workerId"),
+              lease: url.searchParams.get("lease"),
+              message:
+                "已上传 " + p.name + " · " + url.searchParams.get("slot") + "，等待原尺寸审核。",
+            });
+          return json(res, 200, store.status(p));
+        } finally {
+          if (fd !== null && fd !== undefined) fs.closeSync(fd);
+          if (fs.existsSync(temp)) fs.unlinkSync(temp);
+        }
+      }
+      if (req.method === "POST" && route === "/api/projects")
+        return json(res, 201, store.status(store.create(await readBody(req))));
+      const action =
+        /^\/api\/projects\/([a-z0-9-]+)\/(claim|record|review|retry|publish|unpublish|export)$/.exec(
+          route,
+        );
+      if (req.method === "POST" && action) {
+        const body = await readBody(req);
+        if (action[2] === "export") {
+          const target = path.join(home, "exports", action[1] + "-" + Date.now()),
+            data = store.export(action[1], target);
+          return json(res, 200, { path: data.path, files: data.files });
+        }
+        const result = store[action[2]](action[1], body);
+        if (action[2] === "record" && body.workerId)
+          workers.touch({
+            workerId: body.workerId,
+            lease: body.lease,
+            message: body.note || "已登记真实平台状态：" + body.state,
+          });
+        return json(res, 200, store.status(result));
+      }
+      if (req.method === "GET" && route === "/api/health")
+        return json(res, 200, { status: "ok", kind: "local-pet-production", version:"0.2.0", capabilities:{autoWorker:1,upload:1} });
+      const targets = {
+        "/": "studio.html",
+        "/studio.js": "studio.js",
+        "/studio.css": "studio.css",
+        "/logo.svg": "logo.svg",
+      };
+      if (["GET", "HEAD"].includes(req.method) && targets[route])
+        return file(req, res, path.join(assets, targets[route]));
+      fail("页面或接口不存在", 404);
+    } catch (e) {
+      if (!res.headersSent) json(res, e.status || 400, { error: e.message });
+      else res.destroy();
+    }
+  });
+  server.listen(Number(opt("--port") || 13120), "127.0.0.1", () => {
+    port = server.address().port;
+    const state = {
+      pid: process.pid,
+      port,
+      url: "http://127.0.0.1:" + port,
+      workspace: home,
+      command: process.argv,
+    };
+    fs.writeFileSync(path.join(home, "server.json"), JSON.stringify(state, null, 2));
+    out({ url: state.url, workspace: home, pid: process.pid });
+    if (process.send) process.send(state);
+  });
+  server.on("error", (e) => {
+    console.error(
+      e.code === "EADDRINUSE"
+        ? "端口已被使用；改用 --port 0 获取空闲端口，不要停止其他服务"
+        : e.message,
+    );
+    process.exitCode = 1;
+  });
+}
+(async () => {
+  if (cmd === "serve") return serve();
+  if (cmd === "demo") return out(demo());
+  if (cmd === "init") return out({ workspace: home });
+  if (cmd === "create") return out(store.status(store.create(input())));
+  if (cmd === "list") return out(store.list().map((p) => store.status(p)));
+  if (cmd === "show") return out(store.status(store.read(id)));
+  if (cmd === "work")
+    return out(
+      workers.claimNext({
+        ...input(),
+        ...(id ? { projectId: id } : {}),
+        ...(opt("--worker") ? { worker: opt("--worker") } : {}),
+        ...(opt("--kind") ? { kind: opt("--kind") } : {}),
+      }),
+    );
+  if (cmd === "heartbeat" || cmd === "finish") return out(workers.touch(input(), cmd === "finish"));
+  if (cmd === "activity") return out(workers.activity());
+  if (cmd === "next")
+    return out(
+      store
+        .list()
+        .filter((p) => !id || p.id === id)
+        .flatMap((p) =>
+          store
+            .status(p)
+            .jobs.filter((j) => j.ready)
+            .map((j) => ({ projectId: p.id, projectRevision: p.revision, ...j })),
+        ),
+    );
+  if (["claim", "record", "review", "retry", "publish", "unpublish"].includes(cmd)) {
+    const data = input(),
+      p = store[cmd](id, data);
+    if (cmd === "record" && data.workerId)
+      workers.touch({
+        workerId: data.workerId,
+        lease: data.lease,
+        message: data.note || "已登记真实平台状态：" + data.state,
+      });
+    return out(store.status(p));
+  }
+  if (cmd === "attach" || cmd === "upload") {
+    const data = input(),
+      p = store.attach(id, data, path.resolve(opt("--file")));
+    if (data.workerId)
+      workers.touch({
+        workerId: data.workerId,
+        lease: data.lease,
+        message: "已上传 " + p.name + " · " + data.slot + "，等待原尺寸审核。",
+      });
+    return out(store.status(p));
+  }
+  if (cmd === "export") return out(store.export(id, path.resolve(opt("--out"))));
+  fail("未知命令，运行 help 查看用法");
+})().catch((e) => {
+  console.error(e.message);
+  process.exitCode = 1;
+});

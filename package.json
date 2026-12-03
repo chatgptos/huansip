@@ -1,0 +1,19 @@
+{
+  "name": "huansip",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local pet authoring workbench with AI task leases and reviewed media exports",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chatgptos/huansip.git"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node scripts/studio.cjs serve",
+    "doctor": "node scripts/studio.cjs doctor",
+    "test": "node integrations/deepseek-harness/verify.cjs"
+  }
+}

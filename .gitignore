@@ -1,0 +1,16 @@
+node_modules/
+.pet-production/
+.private/
+.harness/
+*.local.json
+*.local.env
+.env
+.credentials*
+*.key
+*.pem
+*.p12
+*.pfx
+audit/
+data/
+exports/
+*.part

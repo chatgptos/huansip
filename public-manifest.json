@@ -1,0 +1,142 @@
+{
+  "kind": "pet-workbench-public-release",
+  "version": "0.1.0",
+  "repository": "https://github.com/chatgptos/huansip.git",
+  "files": [
+    {
+      "path": ".gitignore",
+      "bytes": 148,
+      "sha256": "3e0572ec5322a82fc69350a98648eb401e00f2db898f1ad23a77d6da6e7970a6"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 1083,
+      "sha256": "4b95a9d79d3959bde0e1b424335de2622a3fcbeb707e86d33f623d2a94a94567"
+    },
+    {
+      "path": "README.md",
+      "bytes": 4759,
+      "sha256": "0d6038d4c1c3803e4dbbee14e121bd7fac069c5e09efa1fbec11c57528519769"
+    },
+    {
+      "path": "SKILL.md",
+      "bytes": 1384,
+      "sha256": "886eb84c3a3be2bc55dda151837384b2d5c689bbbfd805954ac4feecf326a55c"
+    },
+    {
+      "path": "assets/logo.svg",
+      "bytes": 290,
+      "sha256": "a22a2db5d929068cb87fa330fccc1ab4bfb659c52f9f823266d96c7e0f266c77"
+    },
+    {
+      "path": "assets/studio.css",
+      "bytes": 12096,
+      "sha256": "b7a0477b426e96b1b80d2781ca57a89acabf15717369574ce0d8724c1185ca4a"
+    },
+    {
+      "path": "assets/studio.html",
+      "bytes": 8471,
+      "sha256": "c68d598645a48e2bb23d57de746cee7b5d57779f43bb3452227937af7ac4c0c0"
+    },
+    {
+      "path": "assets/studio.js",
+      "bytes": 26101,
+      "sha256": "8d02bbee8e181a1b452891f24e34b4749f1ee2fc2ef4392c2066580144dbb8ce"
+    },
+    {
+      "path": "integrations/deepseek-harness/README.md",
+      "bytes": 2777,
+      "sha256": "4397fa6c97bf2fb3be1ce3462e678ae9e1dfcc61f5838fad6f8c3392266ec3e9"
+    },
+    {
+      "path": "integrations/deepseek-harness/bridge.cjs",
+      "bytes": 3626,
+      "sha256": "526a978f1d364204b8c7ab93a888a58185feb3db9c896b877972b3a64eb16cfe"
+    },
+    {
+      "path": "integrations/deepseek-harness/package.json",
+      "bytes": 420,
+      "sha256": "3b9538e95928b98bcc43c802732f6a961d17cbbcaad5c317382d2e0e301b8147"
+    },
+    {
+      "path": "integrations/deepseek-harness/plugin.mjs",
+      "bytes": 2642,
+      "sha256": "8aad225dae841b7da9f13ce26d4996f0c1089a4c4258040d879a8ecc5b4cd53e"
+    },
+    {
+      "path": "integrations/deepseek-harness/verify.cjs",
+      "bytes": 3261,
+      "sha256": "7ac0924ad85645e4d00536808aa66a423ba03b05037dec07a4d42e2c83ba8cdd"
+    },
+    {
+      "path": "package.json",
+      "bytes": 495,
+      "sha256": "82cbb55e75ef19eb131b3b3d25b101f4eddd1781e776b72fa9e8b178789debf5"
+    },
+    {
+      "path": "references/agent-submission.md",
+      "bytes": 2369,
+      "sha256": "23144166ca28a7705ba47a50db9107ec7b4871bab33d9d40f5a3571f521a2302"
+    },
+    {
+      "path": "references/providers.md",
+      "bytes": 2712,
+      "sha256": "067b1c391ed05233ea79287003e2e715b910b77ec8081a56373e5fc3755203db"
+    },
+    {
+      "path": "references/targets.md",
+      "bytes": 1129,
+      "sha256": "25b7556a46a7ed7bbe493fd93bff331af5c81790a19caa42a6c5e66360873a20"
+    },
+    {
+      "path": "references/workers.md",
+      "bytes": 3522,
+      "sha256": "67c0cdb4654eaf9a59572470929b324711dc629933b96655a59787bf39ca49f7"
+    },
+    {
+      "path": "references/workflow.md",
+      "bytes": 4225,
+      "sha256": "f4a2724f1b81cb47ffca229abe8cf11614ba995a234efb8353ebf70bbf16fb1e"
+    },
+    {
+      "path": "scripts/academy-agent.cjs",
+      "bytes": 5996,
+      "sha256": "788b71563dd008122e52e4b990afbeb8169b34d3d6daffc9ea948a536fec694e"
+    },
+    {
+      "path": "scripts/lib/media.cjs",
+      "bytes": 3242,
+      "sha256": "2e30980c46f4fc722572a55836e0773dfa67dadc135dbe0ba14092599db0c185"
+    },
+    {
+      "path": "scripts/lib/prompts.cjs",
+      "bytes": 4287,
+      "sha256": "fafb65c6b60e8600c3de0e5b29b39f4c63a1a1ad0f036bddb998b5b4ca22e707"
+    },
+    {
+      "path": "scripts/lib/store.cjs",
+      "bytes": 15992,
+      "sha256": "830890d56e050f7b5d28ba2c04d07d77da89d7afd09bb1d69c59cdd7bb269061"
+    },
+    {
+      "path": "scripts/lib/workers.cjs",
+      "bytes": 6577,
+      "sha256": "752aeaf5d57cc147eb84e6047c6f2ba3c3c21bb768e310c0fe4cfdadabeb3ce5"
+    },
+    {
+      "path": "scripts/make-music.cjs",
+      "bytes": 1702,
+      "sha256": "6167b18145fa8008893a5c55189836d34c0eb348c1ed30b93635b5ce8f7cb596"
+    },
+    {
+      "path": "scripts/process-artifact.cjs",
+      "bytes": 2162,
+      "sha256": "e78c11be5fa0648b05378cf37c953cdedbee8dcaec9b688899a08bbc6d11de14"
+    },
+    {
+      "path": "scripts/studio.cjs",
+      "bytes": 16132,
+      "sha256": "cd283edf507a8f56d8706fc672b09f461e31ea1611415caa88aa1fe09166f6b9"
+    }
+  ]
+}
