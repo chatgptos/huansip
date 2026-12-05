@@ -1,0 +1,18 @@
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
+const {Studio}=require('./lib/store.cjs'),{importPack}=require('./classroom-import.cjs');
+const project=process.argv[2];if(!project)throw Error('Pass a real validated 20-image project.json');
+const home=fs.mkdtempSync(path.join(os.tmpdir(),'classroom-workbench-')),s=new Studio(home),checks=[];
+const p=importPack({workspace:home,id:'classroom-fixture',project,edition:'素材验证套装'});
+assert.equal(p.jobs.length,20);assert.equal(p.progress.required,20);assert.equal(p.assets.length,20);assert.equal(p.progress.approved,0);checks.push('real20-image import remains pending');
+assert.equal(p.jobs.filter(x=>x.kind==='video').length,0);checks.push('no unnecessary video jobs');
+assert.throws(()=>s.publish(p.id,{}));assert.throws(()=>s.export(p.id,path.join(home,'blocked-export')));checks.push('pending art cannot publish or export');
+const again=importPack({workspace:home,id:p.id,project});assert.equal(again.assets.length,20);checks.push('resume retains real files without duplicate uploads');
+assert.throws(()=>s.attach(p.id,{kind:'video',slot:'feeding'},'unused'));checks.push('cross-product slot rejected');
+for(const a of p.assets)s.review(p.id,{assetId:a.id,state:'approved',note:'本地测试：核对实际样包哈希和解码；不构成生产审核',identityConfirmed:true,qualityConfirmed:true});
+s.publish(p.id,{});const out=path.join(home,'export'),result=s.export(p.id,out);assert.equal(result.manifest.kind,'classroom-pet-publication');assert.equal(result.files,22);checks.push('reviewed22-file standard package export');
+const exported=JSON.parse(fs.readFileSync(path.join(out,'project.json')));assert.equal(Object.keys(exported.images).length,10);assert.equal(Object.keys(exported.outfits.academy).length,10);assert(!('license_accepted' in exported));checks.push('ten paired levels and no forged license consent');
+assert.throws(()=>s.export(p.id,out));checks.push('existing export protected');
+const duplicate=s.read(p.id);duplicate.assets[0].sha256=duplicate.assets[1].sha256;duplicate.assets[0].file=duplicate.assets[1].file;
+fs.writeFileSync(s.file(p.id),JSON.stringify(duplicate));assert.throws(()=>s.publish(p.id,{}));checks.push('duplicate art rejected at publication gate');
+const old=s.create({id:'old-academy-fixture',name:'旧流程测试',identity:'保留原有幻兽学院五形态及四个互动动作的契约'});assert.equal(old.jobs.length,9);assert.equal(s.status(old).progress.required,9);checks.push('original9-slot workflow preserved');
+console.log(JSON.stringify({passed:true,checks,externalCalls:0,fixture:home,exportedPackage:out}));

@@ -1,7 +1,7 @@
 const fs = require("node:fs"),
   path = require("node:path"),
   crypto = require("node:crypto"),
-  { images, videos, plan } = require("./prompts.cjs"),
+  { images, videos, plan, required } = require("./prompts.cjs"),
   media = require("./media.cjs");
 const fail = (message, status = 400) => {
     throw Object.assign(Error(message), { status });
@@ -89,13 +89,14 @@ class Studio {
       const name = text(input.name, 40),
         identity = text(input.identity);
       if (!name || identity.length < 15) fail("请填写名字和不少于15字的身份特征");
+      if(input.target && !["academy","classroom"].includes(input.target)) fail("未知目标产品");
       const quality = {
-        minImageWidth: Number(input.quality?.minImageWidth || 1024),
+        minImageWidth: Number(input.quality?.minImageWidth || (input.target === "classroom" ? 512 : 1024)),
         minVideoWidth: Number(input.quality?.minVideoWidth || 720),
       };
       if (
         !Number.isSafeInteger(quality.minImageWidth) ||
-        quality.minImageWidth < 256 ||
+        quality.minImageWidth < (input.target === 'classroom' ? 128 : 256) ||
         quality.minImageWidth > 4096 ||
         !Number.isSafeInteger(quality.minVideoWidth) ||
         quality.minVideoWidth < 320 ||
@@ -105,6 +106,10 @@ class Studio {
       const p = {
         id,
         name,
+        target: input.target || "academy",
+        summary: text(input.summary,180),
+        author_name: text(input.author_name,100),
+        source_note: text(input.source_note,4000),
         edition: text(input.edition, 30),
         identity,
         style: text(input.style),
@@ -137,7 +142,7 @@ class Studio {
         createdAt: now(),
       }));
       fs.mkdirSync(path.dirname(this.file(id)), { recursive: true });
-      return this.save(p, { type: "created", note: "已自动准备五形态和四动作提示词" });
+      return this.save(p, { type: "created", note: p.target === "classroom" ? "已准备十级基础与十级主题套装；无需视频" : "已自动准备五形态和四动作提示词" });
     });
   }
   assetFile(p, a) {
@@ -181,10 +186,10 @@ class Studio {
       progress: {
         assets: p.assets.length,
         approved: p.assets.filter((a) => a.review?.state === "approved").length,
-        required: 9,
+        required: required(p).images.length + required(p).videos.length,
         completedSlots: [
-          ...images.map((s) => ["image", s]),
-          ...videos.map((s) => ["video", s]),
+          ...required(p).images.map((s) => ["image", s]),
+          ...required(p).videos.map((s) => ["video", s]),
         ].filter(([k, s]) => this.current(p, k, s)?.review?.state === "approved").length,
       },
     };
@@ -280,9 +285,11 @@ class Studio {
   attach(id, input, file) {
     const kind = input.kind,
       slot = input.slot;
-    if (!(kind === "image" ? images : kind === "video" ? videos : []).includes(slot))
+    const profile=required(this.read(id));
+    if (!(kind === "image" ? profile.images : kind === "video" ? profile.videos : []).includes(slot))
       fail("素材工位无效");
     const meta = media.probe(file, kind);
+    if(this.read(id).target === 'classroom')media.validateClassroom(file);
     return this.change(id, input.revision, (p) => {
       const job =
         p.jobs.find((j) => j.id === input.jobId) ||
@@ -345,13 +352,14 @@ class Studio {
   }
   publish(id, input) {
     return this.change(id, input.revision, (p) => {
-      const selected = [...images.map((s) => ["image", s]), ...videos.map((s) => ["video", s])].map(
+      const selected = [...required(p).images.map((s) => ["image", s]), ...required(p).videos.map((s) => ["video", s])].map(
         ([k, s]) => this.current(p, k, s),
       );
       if (selected.some((a) => !a || a.review?.state !== "approved"))
-        fail("五形态和四动作须全部通过审核，不能把缺项预览上架", 409);
-      if (new Set(selected.filter((a) => a.kind === "image").map((a) => a.sha256)).size !== 5)
-        fail("五形态不能使用同一张图充数", 409);
+        fail("目标产品所需素材须全部通过审核，不能把缺项预览上架", 409);
+      if (new Set(selected.filter((a) => a.kind === "image").map((a) => a.sha256)).size !== required(p).images.length)
+        fail("成长和套装不能使用同一张图充数", 409);
+      if(p.target === "classroom" && selected.some(a=>a.bytes>524288 || a.width>1024 || a.height>1024 || !a.alpha)) fail("本站套装须有透明通道、尺寸不超过1024px且每图不超过512KiB",409);
       for (const a of selected)
         if (media.sha(fs.readFileSync(this.assetFile(p, a))) !== a.sha256)
           fail("已审素材发生变动，请重新审核", 409);
@@ -381,16 +389,25 @@ class Studio {
     if (fs.existsSync(target) && fs.readdirSync(target).length)
       fail("导出目录须为空，避免覆盖已有产物", 409);
     fs.mkdirSync(target, { recursive: true });
-    const assets = p.published.assetIds.map((id) => p.assets.find((a) => a.id === id));
+    const assets = p.published.assetIds.map((id) => ({...p.assets.find((a) => a.id === id)}));
     for (const a of assets) {
       const src = this.assetFile(p, a);
       if (media.sha(fs.readFileSync(src)) !== a.sha256) fail("已审素材摘要变化", 409);
+      if(p.target === 'classroom'){
+        const [set,n]=a.slot.split('-');a.file=set+'/'+n+a.extension;
+      }
       const dst = path.join(target, a.file);
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
     }
+    if(p.target === "classroom") {
+      const images={},academy={};
+      for(const a of assets) {const [set,n]=a.slot.split("-");(set==="base"?images:academy)[n]=a.file;}
+      fs.writeFileSync(path.join(target,"project.json"),JSON.stringify({version:1,name:p.name,summary:p.summary||p.identity.slice(0,180),author_name:p.author_name||"原创宠物制作",source_note:p.source_note||"huansip本地制作台；工具来源与提示词见publication.json；待站点逐作品许可与审核",images,outfits:{academy}},null,2)+"\n",{flag:"wx"});
+    }
     const manifest = {
-      kind: "hsxy-pet-publication",
+      kind: p.target === "classroom" ? "classroom-pet-publication" : "hsxy-pet-publication",
+      target: p.target || "academy",
       protocol: 1,
       publication: p.published,
       pet: {
@@ -415,7 +432,7 @@ class Studio {
       JSON.stringify(manifest, null, 2) + "\n",
       { flag: "wx" },
     );
-    return { path: target, manifest, files: assets.length + 1 };
+    return { path: target, manifest, files: assets.length + (p.target === 'classroom' ? 2 : 1) };
   }
 }
 module.exports = { Studio, fail, idOK };

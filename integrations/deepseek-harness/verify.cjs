@@ -19,8 +19,14 @@ const {createBridge}=require('./bridge.cjs');
   await assert.rejects(bridge.run('upload',{projectId:project.id,file:'../outside.png',data:'{"kind":"image"}'}));
   await assert.rejects(bridge.run('upload',{projectId:project.id,file:path.join(home,'outside.png'),data:'{}'}));
   fs.writeFileSync(path.join(home,'outside.png'),'not an image');
-  fs.symlinkSync(path.join(home,'outside.png'),path.join(config.artifactRoot,'linked.png'));
-  await assert.rejects(bridge.run('upload',{projectId:project.id,file:'linked.png',data:'{}'}));checks.push('no production publish absolute traversal or symlink escapes');
+  if(process.platform==='win32'){
+    const outside=path.join(home,'outside-dir');fs.mkdirSync(outside);fs.writeFileSync(path.join(outside,'outside.png'),'not an image');
+    fs.symlinkSync(outside,path.join(config.artifactRoot,'linked-dir'),'junction');
+    await assert.rejects(bridge.run('upload',{projectId:project.id,file:'linked-dir/outside.png',data:'{}'}));
+  }else{
+    fs.symlinkSync(path.join(home,'outside.png'),path.join(config.artifactRoot,'linked.png'));
+    await assert.rejects(bridge.run('upload',{projectId:project.id,file:'linked.png',data:'{}'}));
+  }checks.push('no production publish absolute traversal or symlink/junction escapes');
   fs.writeFileSync(path.join(config.artifactRoot,'invalid.png'),'this is not valid image data with at least thirty-two bytes');
   await assert.rejects(bridge.run('upload',{projectId:project.id,file:'invalid.png',data:'{"kind":"image","slot":"adult"}'}));checks.push('invalid media rejected by actual workbench');
   await assert.rejects(bridge.run('create',{data:'[]'}));

@@ -63,7 +63,7 @@ node scripts/studio.cjs serve --workspace .pet-production --port 13120
 
 [分目标素材要求](references/targets.md)说明幻兽学院的5图4视频与班级宠物园的两套十级图片之间的差别。不要复制几张图片凑十级，也不要为不需要视频的产品额外生成视频。
 
-提供幻兽学院限时制作授权后，可使用 `scripts/academy-agent.cjs` 提交自己的完整九素材包；目标站点须实际开放对应接口。班级宠物园远程投稿适配仍待接入，不能当成已经打通。
+提供幻兽学院限时制作授权后，可使用 `scripts/academy-agent.cjs` 提交自己的完整九素材包；目标站点须实际开放对应接口。班级宠物园已补本机20图工位、样包导入和标准导出，见[本站接入](references/classroom.md)；远程沿用本站既有开发者许可与管理员审核流程，不把本地导出当作已上线。
 
 ## 验证与维护
 

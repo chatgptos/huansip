@@ -128,7 +128,7 @@
     return el("span", text, { class: "badge " + cls });
   }
   function art(p) {
-    return current(p, "image", "adult") || p.assets.find((a) => a.kind === "image");
+    return current(p, "image", p.target === 'classroom' ? 'base-10' : 'adult') || p.assets.find((a) => a.kind === "image");
   }
   function render() {
     const p = project();
@@ -201,7 +201,7 @@
         bar = el("div", null, { class: "progress-bar" });
       bar.append(
         el("i", null, {
-          style: "width:" + Math.round((p.progress.completedSlots / 9) * 100) + "%",
+          style: "width:" + Math.round((p.progress.completedSlots / p.progress.required) * 100) + "%",
         }),
       );
       const actions = el("div", null, { class: "card-actions" });
@@ -212,7 +212,7 @@
       info.append(
         el("span", p.edition || "独立创作", { class: "edition" }),
         el("h2", p.name),
-        el("p", "五形态 · 四动作 / " + p.progress.completedSlots + " / 9 项审核通过"),
+        el("p", (p.target === "classroom" ? "十级成长 · 十级套装 / " : "五形态 · 四动作 / ") + p.progress.completedSlots + " / "+p.progress.required+" 项审核通过"),
         bar,
         el("p", p.assets.length + " 份真实素材 · 原图和历史版本保留"),
         actions,
@@ -270,10 +270,10 @@
     const s = surface("从定稿到上架，每一步都有产物"),
       row = el("div", null, { class: "flow" });
     for (const [title, note] of [
-      ["身份定稿", current(p, "image", "adult") ? "成年图已导入" : "先完成成年图作为参考"],
-      ["五形态", p.assets.filter((a) => a.kind === "image").length + "份图片，逐张审核"],
-      ["四动作", p.assets.filter((a) => a.kind === "video").length + "份视频，先看原尺寸"],
-      ["质量审核", p.progress.completedSlots + " / 9 项已通过"],
+      ["身份定稿", current(p, "image", p.target==="classroom"?"base-10":"adult") ? "成年图已导入" : "先完成成年图作为参考"],
+      [p.target==="classroom"?"成长与套装":"五形态", p.assets.filter((a) => a.kind === "image").length + "份图片，逐张审核"],
+      [p.target==="classroom"?"无需视频":"四动作", p.target==='classroom'?'本站仅要求20张成长/套装图片':p.assets.filter((a) => a.kind === "video").length + "份视频，先看原尺寸"],
+      ["质量审核", p.progress.completedSlots + " / "+p.progress.required+" 项已通过"],
       ["本地上架", p.status === "published" ? "作品库可见" : "全部通过后可上架"],
     ]) {
       const x = el("article");
@@ -319,13 +319,13 @@
     panel.append(pub);
   }
   function assets(p, panel) {
-    for (const kind of ["image", "video"]) {
+    for (const kind of (p.target === 'classroom' ? ['image'] : ["image", "video"])) {
       const section = surface(
-          kind === "image" ? "五个形态 · 保持同一身份" : "四段动作 · 背景、声音与细节一起检查",
+          kind === "image" ? (p.target === 'classroom' ? '十级成长和十级套装 · 逐级对应' : "五个形态 · 保持同一身份") : "四段动作 · 背景、声音与细节一起检查",
         ),
         grid = el("div", null, { class: "asset-grid" });
       for (const slot of kind === "image"
-        ? ["adult", "egg", "baby", "juvenile", "ultimate"]
+        ? (p.target === "classroom" ? p.jobs.filter(j=>j.kind==="image"&&!j.supersededBy).map(j=>j.slot) : ["adult", "egg", "baby", "juvenile", "ultimate"])
         : ["feeding", "petting", "bathing", "evolution"]) {
         const a = current(p, kind, slot),
           card = el("article", null, { class: "asset-card", "data-slot": kind + "." + slot }),
@@ -593,8 +593,16 @@
         v.load();
       }
     });
+  const targetInput=document.querySelector('#create-form [name=target]');
+  targetInput.onchange=()=>{
+    const image=document.querySelector('#create-form [name=minImageWidth]'),video=document.querySelector('#create-form [name=minVideoWidth]');
+    const classroom=targetInput.value==='classroom';
+    if(image.value==='1024'||image.value==='512')image.value=classroom?'512':'1024';
+    image.min=classroom?'128':'256';video.closest('label').hidden=classroom;
+  };
   $("#create").onclick = () => {
     $("#create-form").reset();
+    targetInput.onchange();
     $("#new-project").showModal();
   };
   $("#ai-help").onclick = () => {
@@ -647,7 +655,7 @@
       $("#new-project").close();
       await load();
       openProject(p.id);
-      message("已建立9项真实制作任务，成年定稿图可先交给AI。");
+      message('已建立'+p.progress.required+'项制作任务；本地完成后仍须目标站点许可确认和管理员审核。');
     }, e.submitter);
   };
   $("#upload").onchange = () =>

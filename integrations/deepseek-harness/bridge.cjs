@@ -48,7 +48,7 @@ function createBridge(config){
       generation:'使用宿主已授权的图片/视频工具；此扩展不自动扣费或生成假素材',
       publication:'上传到本地待审区；平台审核和实际开放领养是独立步骤',
       targets:{academy:{images:5,videos:4,submission:'existing-authorized-agent-sdk'},
-        classroom:{images:20,videos:0,submission:'adapter-not-connected'},
+        classroom:{images:20,videos:0,localAuthoring:'twenty-reviewed-image-slots',export:'classroom-project-v1',submission:'use-authorized-classroom-client-separately'},
         other:{submission:'local-export-only'}}};
   }
   return {run,status};

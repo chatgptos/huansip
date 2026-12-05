@@ -42,6 +42,7 @@ function prompt(p, kind, slot) {
   return `${brief(p)}\nAnimate the supplied reference image(s), preserving face, markings, proportions and materials. ${motions[slot]}\n${style}\nSquare video, native resolution at least ${p.quality.minVideoWidth}px, 24fps or higher, about 4–5 seconds. Locked camera, full body with safe margins. Finished pale lavender-to-mint studio background in EVERY frame, not transparency or a black cutout. No zoom, camera shake, heavy bloom, artificial sharpening halos or blur. Keep still fur and eye details sharply in focus. Do not add speech. Music may be added later from an owned/licensed local track; do not copy another game's soundtrack.`;
 }
 function plan(p) {
+  if(p.target === "classroom") return require("./classroom-target.cjs").plan(p);
   return [
     ...images.map((slot) => ({
       kind: "image",
@@ -55,4 +56,6 @@ function plan(p) {
     })),
   ].map((j) => ({ ...j, label: labels[j.slot], prompt: prompt(p, j.kind, j.slot) }));
 }
-module.exports = { images, videos, labels, plan, style };
+for(const slot of require("./classroom-target.cjs").slots) labels[slot]=(slot.startsWith("base-")?"基础成长 Lv.":"主题套装 Lv.")+slot.split("-")[1];
+function required(p){return p.target === "classroom" ? {images:require("./classroom-target.cjs").slots,videos:[]} : {images,videos};}
+module.exports = { images, videos, labels, plan, style, required };

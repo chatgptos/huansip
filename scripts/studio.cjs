@@ -52,6 +52,8 @@ node scripts/studio.cjs doctor | account --provider superdesign [--open]
 }
 function doctor() {
   let ffprobe = false;
+  let pillow = false;
+  try { require('node:child_process').execFileSync(process.env.PET_STUDIO_PYTHON||'python',['-c','from PIL import Image'],{windowsHide:true,stdio:'ignore',timeout:5000});pillow=true;} catch {}
   try {
     require("./lib/media.cjs").command("ffprobe", ["-version"]);
     ffprobe = true;
@@ -60,6 +62,7 @@ function doctor() {
     node: process.version,
     workspace: home,
     ffprobe,
+    imageProbe: pillow ? 'Pillow real image decode' : (ffprobe ? 'ffprobe' : 'unavailable'),
     nativeImageGeneration: "由当前AI检查自己的工具清单；本机探测不冒充可用",
     providers: [
       { id: "native", account: "使用宿主已授权的图片生成工具；通常无需另注册" },

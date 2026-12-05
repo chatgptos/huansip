@@ -42,7 +42,8 @@ function probe(file, kind) {
     throw Error("形态图须为真实PNG或WebP");
   if (kind === "video" && !(mp4 && ext === ".mp4"))
     throw Error("动作须为真实MP4，不能用图片改扩展名");
-  const info = JSON.parse(
+  let info;
+  try {info = JSON.parse(
       command("ffprobe", [
         "-v",
         "error",
@@ -52,8 +53,11 @@ function probe(file, kind) {
         "json",
         path.resolve(file),
       ]),
-    ),
-    video = info.streams.find((s) => s.width && s.height);
+    );} catch(error) {
+      if(kind!=="image")throw error;
+      info=JSON.parse(cp.execFileSync(process.env.PET_STUDIO_PYTHON || "python",[path.join(__dirname,"../probe-image.py"),path.resolve(file)],{encoding:"utf8",windowsHide:true,timeout:20000,maxBuffer:1024*1024}));
+    }
+  const video = info.streams.find((s) => s.width && s.height);
   if (!video || video.width < 64 || video.height < 64 || video.width > 8192 || video.height > 8192)
     throw Error("无法读取素材尺寸");
   const duration = kind === "video" ? Number(info.format?.duration) : null;
@@ -83,4 +87,7 @@ function warnings(meta, kind, quality) {
   if (kind === "video" && !meta.audio.length) out.push("没有音轨；成品需补自有或许可音乐后再审");
   return out;
 }
-module.exports = { probe, warnings, sha, command };
+function validateClassroom(file){
+  cp.execFileSync(process.env.PET_STUDIO_PYTHON || 'python',[path.join(__dirname,'../probe-image.py'),path.resolve(file),'--classroom'],{encoding:'utf8',windowsHide:true,timeout:20000,maxBuffer:1024*1024});
+}
+module.exports = { probe, warnings, sha, command, validateClassroom };
