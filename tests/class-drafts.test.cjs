@@ -1,0 +1,145 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const { ClassDrafts } = require("../scripts/lib/class-drafts.cjs");
+const { ClassSession } = require("../scripts/lib/class-session.cjs");
+const { sha } = require("../scripts/lib/class-source.cjs");
+const { slots } = require("../scripts/lib/classroom-target.cjs");
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "draft-test-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const fields = { name: "测试", author_name: "离线", summary: "无外部请求", source_note: "测试输入" };
+  const pack = { id: "demo", fields, digest: sha("demo"),
+    rows: slots.map(slot => ({ slot, width: 512, height: 512, base64: "fixture" })) };
+  const source = { validate: async () => pack };
+  const api = {
+    owner: "account-1", creates: 0, uploads: [], saves: 0,
+    async identify() { return { owner: this.owner, canCreate: true }; },
+    async create(meta) {
+      this.creates++;
+      const draft = { ...meta, images: {}, outfits: { academy: {} } };
+      this.p = { id: "a".repeat(32), revision: 1, review_status: "draft", draft, ...meta };
+      if (this.lostCreate) throw Error("lost POST");
+      return this.p;
+    },
+    async list() { return { items: [this.p], pages: 1 }; },
+    async detail(id) { assert.equal(id, this.p.id); return this.p; },
+    async upload(id, row) {
+      assert.equal(id, this.p.id);
+      if (this.failAt === this.uploads.length) throw Error("network");
+      this.uploads.push(row.slot);
+      return { sha256: sha(this.duplicate ? "same" : row.slot), width: 512, height: 512 };
+    },
+    async save(id, draft) {
+      this.saves++;
+      assert.equal(draft.license_accepted, false);
+      assert.equal(draft.revision, 1);
+      assert.equal(Object.keys(draft.images).length, 10);
+      assert.equal(Object.keys(draft.outfits.academy).length, 10);
+      this.p.draft = draft;
+      this.p.revision++;
+      if (this.lostSave) throw Error("lost PUT");
+    },
+  };
+  const open = async () => {
+    const service = new ClassDrafts(dir, api, source);
+    await service.connect();
+    return service;
+  };
+  const body = { id: pack.id, digest: pack.digest, fields };
+  return { api, open, body, pack, dir };
+}
+
+test("manual draft: wait for GET, 20 server hashes, no duplicate on repeat", async t => {
+  const { api, open, body, dir } = fixture(t);
+  const s = await open();
+  const { task } = await s.start(body);
+  await s.finished;
+  const result = s.status(task);
+  assert.equal(result.state, "saved");
+  assert.equal(result.remote.mapped, true);
+  assert.equal(api.p.draft.images["1"], sha("base-1"));
+  assert.equal(api.p.draft.outfits.academy["10"], sha("academy-10"));
+  await s.start(body);
+  assert.equal(api.creates, 1);
+  assert.equal(api.uploads.length, 20);
+  assert.equal(api.saves, 1);
+  api.p.review_status = "pending";
+  assert.equal((await s.refresh({ task })).remote.status, "pending");
+  assert(!fs.readFileSync(path.join(dir, "class-drafts", task + ".json"), "utf8").includes("fixture"));
+});
+
+test("resume after slot 7 fails and service restarts, reject cross-account retry", async t => {
+  const { api, open, body } = fixture(t);
+  const s = await open();
+  api.failAt = 6;
+  const job = await s.start(body);
+  await s.finished;
+  assert.equal(s.status(job.task).confirmed, 6);
+  api.failAt = -1;
+  api.owner = "other";
+  await assert.rejects((await open()).start(job), /原 Class/);
+  api.owner = "account-1";
+  const restarted = await open();
+  await restarted.start(job);
+  await restarted.finished;
+  assert.equal(restarted.status(job.task).state, "saved");
+  assert.equal(api.creates, 1);
+  assert.equal(api.uploads.length, 20);
+  assert.equal(new Set(api.uploads).size, 20);
+});
+
+test("lost create and save replies recover by reading, never repeating mutations", async t => {
+  const { api, open, body } = fixture(t);
+  const s = await open();
+  api.lostCreate = api.lostSave = true;
+  const job = await s.start(body);
+  await s.finished;
+  assert.equal(s.status(job.task).state, "failed");
+  await s.start(job);
+  await s.finished;
+  assert.equal(s.status(job.task).confirmed, 20);
+  await s.start(job);
+  await s.finished;
+  assert.equal(s.status(job.task).state, "saved");
+  assert.equal(api.creates, 1);
+  assert.equal(api.saves, 1);
+  assert.equal(api.uploads.length, 20);
+});
+
+test("changed images, server duplicates, revision conflicts and concurrent jobs are blocked", async t => {
+  const { api, open, body, pack } = fixture(t);
+  const s = await open();
+  await assert.rejects(s.start({ ...body, digest: "stale" }), /变化/);
+  assert.equal(api.creates, 0);
+  api.duplicate = true;
+  const starting = s.start(body);
+  await assert.rejects(s.start(body), /另一份/);
+  const job = await starting;
+  await s.finished;
+  assert.match(s.status(job.task).error, /重复/);
+  api.p.revision++;
+  await s.start(job);
+  await s.finished;
+  assert.match(s.status(job.task).error, /编辑/);
+  pack.digest = sha("changed");
+  await assert.rejects(s.start(job), /素材/);
+  assert.equal(api.saves, 0);
+});
+
+test("Class session restricts calls to the site, reports status, never returns login token", async () => {
+  const s = new ClassSession();
+  s.page = { isClosed: () => false, request: { async fetch(url, options) {
+    assert.equal(options.maxRedirects, 0);
+    assert.equal(new URL(url).origin, "https://class.bjcwyuan.com");
+    const user = { id: "me", username: "author" };
+    return { async dispose() {}, status: () => 200, ok: () => true,
+      async json() { return url.endsWith("/me") ? { user, token: "private" } : { can_create: true }; } };
+  }}};
+  assert(!JSON.stringify(await s.identify()).includes("private"));
+  await s.disconnect();
+  await assert.rejects(s.identify(), /登录/);
+});

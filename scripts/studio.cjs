@@ -141,6 +141,7 @@ function demo() {
   });
 }
 async function serve() {
+  const drafts = new (require("./lib/class-drafts.cjs").ClassDrafts)(home);
   const csrf = crypto.randomBytes(24).toString("hex"),
     capabilities = doctor(),
     mime = {
@@ -217,6 +218,12 @@ async function serve() {
           req.headers["x-studio-csrf"] !== csrf)
       )
         fail("本地操作验证失败，请从工作台操作", 403);
+      const draft = /^\/api\/classroom\/([a-z]+)$/.exec(route);
+      if (req.method === "POST" && draft) {
+        const result = await drafts.dispatch(draft[1], await readBody(req),
+          req.headers["x-studio-client"] === "cli" ? "cli" : "ui");
+        return json(res, 200, result);
+      }
       if (req.method === "GET" && route === "/api/state")
         return json(res, 200, {
           csrf,
@@ -323,10 +330,12 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", version:"0.2.0", capabilities:{autoWorker:1,upload:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", version:"0.2.0", capabilities:{autoWorker:1,upload:1,classDrafts:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",
+        "/drafts.js": "drafts.js",
+        "/drafts.css": "drafts.css",
         "/studio.css": "studio.css",
         "/logo.svg": "logo.svg",
       };

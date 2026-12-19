@@ -15,5 +15,8 @@
     "start": "node scripts/studio.cjs serve",
     "doctor": "node scripts/studio.cjs doctor",
     "test": "node integrations/deepseek-harness/verify.cjs"
+  },
+  "optionalDependencies": {
+    "playwright-core": "1.66.0"
   }
 }

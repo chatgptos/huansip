@@ -1,0 +1,204 @@
+window.classDraftPanel = function ({ api, el, message }) {
+  const root = document.querySelector("#draft-panel");
+  const $ = (selector) => root.querySelector(selector);
+  const call = (action, data = {}) => api("/api/classroom/" + action, data);
+  root.innerHTML = `
+    <div class="section-heading"><div><h1>发布中心</h1><p>选择本机作品，核对素材和投稿账号。</p></div>
+      <label>目标平台<select id="publish-platform"><option value="classroom">Class · 班级宠物园</option></select></label></div>
+    <div id="class-area">
+      <article class="surface class-line">
+        <div><strong id="class-identity">尚未连接 Class</strong>
+          <div class="muted" id="session-info">用本人主账号在独立 Edge 窗口登录，返回后点击连接。</div></div>
+        <button id="class-login">打开 Class 登录</button><button id="class-connect">连接账号</button>
+        <button id="class-logout" hidden>断开</button>
+      </article>
+      <article class="surface">
+        <div class="class-line">
+          <label>本地宠物<select id="class-pet" aria-label="选择本地宠物"></select></label>
+          <button id="class-reload">刷新目录</button><button id="class-check" class="primary">校验并预览</button>
+        </div>
+        <div id="source-info" class="muted" role="status"></div>
+        <div id="class-preview" hidden>
+          <div class="class-line"><h2 id="class-title"></h2><span class="badge good" id="check-result"></span>
+            <button id="dark-preview">深色背景</button></div>
+          <div id="class-art"></div>
+          <form id="class-meta">
+            <div class="two-col"><label>作品名称<input name="name" required maxlength="60"></label>
+              <label>公开署名<input name="author_name" required maxlength="40"></label></div>
+            <label>简介<textarea name="summary" required maxlength="600" rows="2"></textarea></label>
+            <label>图片来源<textarea name="source_note" maxlength="2000" rows="2"></textarea></label>
+            <div class="class-line"><div>只保存私有草稿，不代签、不送审、不上架。</div>
+            <button type="button" id="class-grant" disabled>允许 CLI 上传此稿</button>
+            <button type="submit" class="primary" id="class-upload" disabled>上传并保存草稿</button></div>
+          </form>
+          <p id="class-hint" role="status"></p>
+        </div>
+      </article>
+      <div class="section-heading"><h2>上传任务</h2><button id="class-jobs">刷新任务</button></div>
+      <div id="class-tasks" aria-live="polite"></div>
+    </div>
+    <dialog id="class-zoom"><header><h2></h2><button aria-label="关闭预览">×</button></header><img alt="原图预览"></dialog>`;
+  const form = $("#class-meta"), select = $("#class-pet");
+  let pack, account, initialized = false, working = false, polling, granted = false;
+  const stateLabels = { checking:"核对原稿", creating:"创建草稿", uploading:"上传图片", saving:"保存映射",
+    verifying:"回读作品", saved:"已核对", failed:"未完成", interrupted:"等待恢复" };
+  const review = { draft:"草稿", rejected:"已退回", pending:"待审核", preview:"预约预览",
+    published:"已发布", withdrawn:"已下架" };
+
+  function buttons() {
+    $("#class-upload").disabled = $("#class-grant").disabled = !pack || !account?.canCreate || working;
+    $("#class-grant").textContent = granted ? "撤销此稿 CLI 授权" : "允许 CLI 上传此稿";
+    $("#class-logout").hidden = !account;
+    select.disabled = working;
+  }
+  async function run(work, node) {
+    if (working) return;
+    working = true;
+    buttons();
+    if (node) node.disabled = true;
+    message("");
+    try { await work(); }
+    catch (e) {
+      message(e.message, true);
+      $("#class-hint").textContent = e.message;
+    } finally {
+      working = false;
+      if (node) node.disabled = false;
+      buttons();
+    }
+  }
+  function click(selector, work) {
+    const node = $(selector);
+    node.onclick = () => run(work, node);
+  }
+  function clear() {
+    pack = null;
+    granted = false;
+    $("#class-art").replaceChildren();
+    $("#class-preview").hidden = true;
+    $("#class-hint").textContent = "";
+    buttons();
+  }
+  async function list() {
+    const previous = select.value;
+    clear();
+    const { items, warnings } = await call("list");
+    select.replaceChildren();
+    for (const item of items)
+      select.append(el("option", item.label + " · " + item.group, { value: item.id }));
+    if (items.some(x => x.id === previous)) select.value = previous;
+    $("#source-info").textContent = (items.length
+      ? items.length + " 个本机条目 · 只读取选中的一只 · 基础与学院装各 10 张"
+      : "暂无作品。请配置 class-sources.local.json 或在制作台创建 Class 作品。") + warnings.join(" / ");
+  }
+  select.onchange = clear;
+  click("#class-reload", list);
+  click("#class-login", async () => {
+    await call("login");
+    $("#session-info").textContent = "请在 Class 登录并保留窗口，然后点击连接账号。";
+  });
+  click("#class-connect", async () => {
+    account = null;
+    account = await call("connect");
+    $("#class-identity").textContent = "Class · " + account.account;
+    $("#session-info").textContent = account.canCreate ? "已连接 · 账号下已有 " + account.projects + " 份作品" : "暂无开发协作创作权限";
+    $("#class-hint").textContent = "";
+  });
+  click("#class-logout", async () => {
+    await call("disconnect");
+    account = null;
+    granted = false;
+    $("#class-identity").textContent = "已断开 Class";
+    $("#session-info").textContent = "重新登录后可继续原账号的任务。";
+  });
+  $("#class-zoom button").onclick = () => $("#class-zoom").close();
+  click("#dark-preview", () => {
+    $("#dark-preview").textContent = $("#class-art").classList.toggle("dark") ? "浅色背景" : "深色背景";
+  });
+  click("#class-check", async () => {
+    clear();
+    if (!select.value) throw Error("请先选择宠物");
+    $("#source-info").textContent = "正在解码原图，检查尺寸、透明度和重复图片…";
+    try { pack = await call("validate", { id: select.value }); }
+    catch (e) { $("#source-info").textContent = e.message; throw e; }
+    $("#class-title").textContent = pack.fields.name;
+    $("#source-info").textContent = "点选任一等级可放大预览";
+    $("#check-result").textContent = "20 / 20 通过 · " +
+      (pack.rows.reduce((n, r) => n + r.bytes, 0) / 1024).toFixed(1) + " KiB";
+    for (const [key, value] of Object.entries(pack.fields)) form.elements[key].value = value;
+    for (const [group, label] of [["base", "基础成长"], ["academy", "学院装扮"]]) {
+      const grid = el("div", null, { class: "class-grid" });
+      $("#class-art").append(el("h3", label), grid);
+      for (const r of pack.rows.filter(r => r.slot.startsWith(group + "-"))) {
+        const title = label + " Lv." + r.slot.split("-")[1] + " · " + r.width + " × " + r.height +
+          " · " + (r.bytes / 1024).toFixed(1) + " KiB";
+        const img = el("img", null, { alt: title, src: "data:image/" + r.format + ";base64," + r.base64 });
+        const card = el("button", null, { title });
+        card.append(img, el("span", "Lv." + r.slot.split("-")[1]));
+        card.onclick = () => {
+          $("#class-zoom h2").textContent = title;
+          $("#class-zoom img").src = img.src;
+          $("#class-zoom").showModal();
+        };
+        grid.append(card);
+      }
+    }
+    $("#class-preview").hidden = false;
+    $("#class-hint").textContent = account?.canCreate ? "" : "登录并连接 Class 后即可上传。";
+  });
+  const body = () => ({ id: pack.id, digest: pack.digest, fields: Object.fromEntries(new FormData(form)) });
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    run(async () => {
+      if (!account?.canCreate || !pack) return;
+      const task = await call("start", body());
+      $("#class-hint").textContent = "请在下方查看任务进度与 Class 回执。";
+      await tasks();
+      $("#class-tasks").scrollIntoView({ block: "nearest" });
+    });
+  };
+  click("#class-grant", async () => {
+    if (!form.reportValidity()) return;
+    const result = await call("grant", { ...body(), revoke: granted });
+    granted = result.granted;
+    $("#class-hint").textContent = granted ? "已允许 CLI 用当前资料上传这一份草稿，1 小时内有效。断开连接可撤销。" : "已撤销此稿的 CLI 授权。";
+  });
+  async function tasks() {
+    clearTimeout(polling);
+    const rows = await call("status");
+    const panel = $("#class-tasks");
+    panel.replaceChildren();
+    if (!rows.length) panel.append(el("p", "尚无上传任务", { class: "muted" }));
+    for (const t of rows) {
+      const card = el("article", null, { class: "surface" });
+      const line = el("div", null, { class: "class-line" });
+      line.append(el("strong", t.name + " · " + (t.via === "cli" ? "CLI" : "人工")),
+        el("span", stateLabels[t.state] + " · " + t.confirmed + "/20" + (t.current ? " · " + t.current : "")));
+      card.append(line, el("progress", null, { max: 20, value: t.confirmed }));
+      if (t.projectId) card.append(el("div", "Class 作品 ID  " + t.projectId));
+      if (t.remote) card.append(el("div", "最近回读 · " + (review[t.remote.status] || t.remote.status) +
+        " · 修订 " + t.remote.revision + (t.remote.mapped ? " · 20 张映射一致" : " · 尚未核齐") +
+        " · " + new Date(t.remote.checkedAt).toLocaleString()));
+      if (t.error) card.append(el("p", t.error, { class: "draft-error" }));
+      function action(text, method) {
+        const btn = el("button", text);
+        btn.onclick = () => run(async () => {
+          await call(method, { task: t.task });
+          await tasks();
+        }, btn);
+        line.append(btn);
+      }
+      if (["failed", "interrupted"].includes(t.state)) action("从断点继续", "resume");
+      if (t.projectId && ["failed", "interrupted", "saved"].includes(t.state)) action("回读状态", "refresh");
+      panel.append(card);
+    }
+    if (!root.hidden) polling = setTimeout(() => {
+      if (!root.hidden) tasks().catch(e => message(e.message, true));
+    }, rows.some(t => !["saved", "failed", "interrupted"].includes(t.state)) ? 900 : 6000);
+  }
+  click("#class-jobs", tasks);
+  return { show: async () => {
+    if (!initialized) { await list(); initialized = true; }
+    await tasks();
+  } };
+};

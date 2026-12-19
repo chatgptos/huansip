@@ -1,0 +1,287 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const { randomUUID } = require("node:crypto");
+const { setTimeout: sleep } = require("node:timers/promises");
+const { ClassSource, sha } = require("./class-source.cjs");
+const { ClassSession } = require("./class-session.cjs");
+const hex = /^[a-f0-9]{64}$/;
+const projectId = /^[a-f0-9]{32}$/;
+const now = () => new Date().toISOString();
+
+function fieldsFor(input) {
+  const fields = {};
+  for (const [key, max] of Object.entries({ name: 60, summary: 600, author_name: 40, source_note: 2000 })) {
+    const v = typeof input?.[key] === "string" ? input[key].trim() : "";
+    if ((!v && key !== "source_note") || [...v].length > max || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v))
+      throw Error("请核对作品名、简介、署名和来源长度");
+    fields[key] = v;
+  }
+  return fields;
+}
+
+function mapped(task, p) {
+  const draft = p.draft;
+  return Object.keys(task.received).length === 20 && draft &&
+    Object.entries(task.received).every(([slot, digest]) => {
+      const [group, level] = slot.split("-");
+      return (group === "base" ? draft.images : draft.outfits?.academy)?.[level] === digest;
+    });
+}
+
+function inspect(task, p) {
+  if (!projectId.test(p?.id) || p.id !== task.projectId || !Number.isInteger(p.revision) ||
+      !p.review_status || !p.draft) throw Error("Class 作品回读无效");
+  task.remote = { revision: p.revision, status: p.review_status,
+    visibility: p.visibility, checkedAt: now(), mapped: !!mapped(task, p) };
+  return task.remote.mapped && Object.entries(task.fields).every(([k, v]) => p.draft[k] === v);
+}
+
+class ClassDrafts {
+  constructor(home, api = new ClassSession(), source = new ClassSource(home)) {
+    this.api = api;
+    this.source = source;
+    this.dir = path.join(home, "class-drafts");
+    this.busy = false;
+    this.grants = new Map();
+  }
+
+  file(id) {
+    if (!hex.test(id)) throw Error("无效任务 ID");
+    return path.join(this.dir, id + ".json");
+  }
+
+  read(id) {
+    const file = this.file(id);
+    if (!fs.existsSync(file)) throw Error("本机没有该任务");
+    const task = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (task.id !== id || task.target !== "classroom" || (task.projectId && !projectId.test(task.projectId)))
+      throw Error("任务与平台不匹配");
+    return task;
+  }
+
+  write(task, state) {
+    task.state = state;
+    task.updatedAt = now();
+    const file = this.file(task.id), tmp = file + "." + randomUUID() + ".part";
+    fs.writeFileSync(tmp, JSON.stringify(task), { flag: "wx", mode: 0o600, flush: true });
+    fs.renameSync(tmp, file);
+  }
+
+  status(id) {
+    const t = this.read(id);
+    const interrupted = !["saved", "failed"].includes(t.state) && this.active !== id;
+    return { task: id, name: t.fields.name, source: t.source, target: t.target, via: t.via,
+      state: interrupted ? "interrupted" : t.state, confirmed: Object.keys(t.received).length,
+      current: t.current, projectId: t.projectId, remote: t.remote, error: t.error, updatedAt: t.updatedAt };
+  }
+
+  tasks() {
+    if (!fs.existsSync(this.dir)) return [];
+    return fs.readdirSync(this.dir).filter(n => /^[a-f0-9]{64}\.json$/.test(n))
+      .map(n => this.status(n.slice(0, 64))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async validate({ id }, preview) {
+    const pack = await this.source.validate(id);
+    return { ...pack, rows: preview ? pack.rows : pack.rows.map(({ base64, ...r }) => r) };
+  }
+
+  async connect() {
+    const identity = await this.api.identify();
+    if (this.owner !== identity.owner) this.grants.clear();
+    this.owner = identity.owner;
+    const { owner, ...display } = identity;
+    return display;
+  }
+
+  async author(write = true) {
+    if (!this.owner) throw Error("请先在工作台连接 Class 账号");
+    const account = await this.api.identify();
+    if (account.owner !== this.owner) throw Error("登录身份已改变，请重新连接并核对账号");
+    if (write && !account.canCreate) throw Error("该账号暂无开发协作创作权限");
+    return account.owner;
+  }
+
+  key(owner, digest) { return sha("classroom:" + owner + ":" + digest); }
+
+  manualVerified(owner) {
+    return this.tasks().some(row => row.via === "ui" && row.state === "saved" &&
+      row.remote?.mapped && row.remote.status === "draft" && this.read(row.task).owner === owner);
+  }
+
+  async grant(body) {
+    const owner = await this.author();
+    const p = await this.source.validate(body.id);
+    if (p.digest !== body.digest) throw Error("图片已更改，请重新校验");
+    const key = this.key(owner, p.digest);
+    if (body.revoke) { this.grants.delete(key); return { granted: false }; }
+    if (!this.manualVerified(owner)) throw Error("请先人工上传一只，确认 Class 回读 20 张和草稿状态");
+    const fields = fieldsFor(body.fields);
+    this.grants.set(key, { fields, source: p.id, until: Date.now() + 3600000 });
+    return { granted: true, task: key };
+  }
+
+  lock() {
+    if (this.busy) throw Error("正在处理另一份 Class 草稿");
+    fs.mkdirSync(this.dir, { recursive: true });
+    const lock = path.join(this.dir, "active.lock");
+    try {
+      fs.writeFileSync(lock, String(process.pid), { flag: "wx" });
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      const pid = Number(fs.readFileSync(lock, "utf8"));
+      if (pid > 0) {
+        try { process.kill(pid, 0); }
+        catch (e) {
+          if (e.code === "ESRCH") {
+            fs.unlinkSync(lock);
+            return this.lock();
+          }
+        }
+      }
+      throw Error("同一目录已有 Class 任务运行");
+    }
+    this.busy = true;
+    return () => { this.busy = false; this.active = null; fs.unlinkSync(lock); };
+  }
+
+  async start(body, via = "ui") {
+    const unlock = this.lock();
+    let running = false;
+    try {
+      const prior = body.task ? this.read(body.task) : null;
+      const pack = await this.source.validate(prior?.source || body.id);
+      if (pack.digest !== (prior?.digest || body.digest)) throw Error("素材已变化，请重新校验，不能覆盖原稿");
+      const owner = await this.author(), id = this.key(owner, pack.digest);
+      if (prior && (prior.id !== id || prior.owner !== owner)) throw Error("请使用原 Class 作者账号");
+      const grant = this.grants.get(id);
+      if (via === "cli" && (!grant || grant.source !== pack.id || grant.until < Date.now()))
+        throw Error("请在工作台为这只宠物允许 CLI 存草稿");
+      const old = prior || (fs.existsSync(this.file(id)) ? this.read(id) : null);
+      if (old?.state === "saved") return this.status(id);
+      const fields = prior?.fields || fieldsFor(via === "cli" ? grant.fields : body.fields);
+      if (old && JSON.stringify(fields) !== JSON.stringify(old.fields))
+        throw Error("已有同图任务，请按原任务继续，勿重复创建");
+      const task = old || { id, target: "classroom", source: pack.id, digest: pack.digest,
+        owner, via, fields, received: {}, marker: "huansip-" + randomUUID() };
+      this.active = id;
+      task.error = null;
+      this.write(task, "checking");
+      this.finished = this.transfer(task, pack).catch(error => {
+        task.error = error.message;
+        this.write(task, "failed");
+      }).finally(unlock);
+      running = true;
+      return this.status(id);
+    } finally { if (!running) unlock(); }
+  }
+
+  async refresh({ task: id }) {
+    const release = this.lock();
+    try {
+      const task = this.read(id);
+      if (!task.projectId) throw Error("尚无作品号，请从原任务继续核对建稿回执");
+      if (await this.author(false) !== task.owner) throw Error("请使用原 Class 作者账号");
+      const p = await this.api.detail(task.projectId);
+      const verified = inspect(task, p);
+      if (verified) { task.error = null; task.current = null; }
+      else if (task.state === "saved") task.error = "站内草稿或映射已变化，请到 Class 查看";
+      this.write(task, verified ? "saved" : "failed");
+      return this.status(id);
+    } finally { release(); }
+  }
+
+  async ensureProject(t) {
+    if (t.projectId) return;
+    let project;
+    if (t.creating) {
+      // Class has no create idempotency key. A lost response must never trigger a second POST.
+      for (let page = 1; page <= 10; page++) {
+        const list = await this.api.list(page);
+        project = list.items.find(p => p.summary === t.marker && p.name === t.fields.name);
+        if (project || page >= list.pages) break;
+      }
+      if (!project) throw Error("创建结果待核对，未找到原标记，已阻止重复建稿");
+    } else {
+      t.creating = true;
+      this.write(t, "creating");
+      try {
+        project = await this.api.create({ name: t.fields.name, summary: t.marker, author_name: t.fields.author_name });
+      } catch (e) {
+        if ([401, 403, 413, 422, 429].includes(e.status)) t.creating = false;
+        throw e;
+      }
+    }
+    if (!projectId.test(project?.id) || !Number.isInteger(project.revision)) throw Error("未确认真实作品 ID");
+    t.projectId = project.id;
+    t.revision = project.revision;
+    this.write(t, "checking");
+  }
+
+  async transfer(t, pack) {
+    await this.ensureProject(t);
+    const p = await this.api.detail(t.projectId);
+    if (inspect(t, p)) return this.complete(t);
+    if (p.revision !== t.revision || p.review_status !== "draft" || p.draft.summary !== t.marker ||
+        Object.keys(p.draft.images || {}).length || Object.keys(p.draft.outfits?.academy || {}).length)
+      throw Error("原稿已被编辑或送审，停止写入");
+    const images = {}, academy = {};
+    for (const row of pack.rows) {
+      const [group, level] = row.slot.split("-");
+      if (!t.received[row.slot]) {
+        t.current = row.slot;
+        this.write(t, "uploading");
+        let asset;
+        for (let attempt = 0; ; attempt++) {
+          try { asset = await this.api.upload(t.projectId, row); break; }
+          catch (e) {
+            if (e.status !== 429 || attempt >= 2) throw e;
+            await sleep(2500 * (attempt + 1));
+          }
+        }
+        if (!hex.test(asset.sha256) || asset.width !== row.width || asset.height !== row.height)
+          throw Error(row.slot + " 的服务器摘要或尺寸异常");
+        if (Object.values(t.received).includes(asset.sha256)) throw Error(row.slot + " 转码后与其他图片重复");
+        t.received[row.slot] = asset.sha256;
+        this.write(t, "uploading");
+      }
+      (group === "base" ? images : academy)[level] = t.received[row.slot];
+    }
+    t.current = null;
+    this.write(t, "saving");
+    if (await this.author() !== t.owner) throw Error("Class 账号已变化");
+    await this.api.save(t.projectId, { ...t.fields, revision: t.revision, images,
+      outfits: { academy }, license_accepted: false });
+    this.write(t, "verifying");
+    const actual = await this.api.detail(t.projectId);
+    if (!inspect(t, actual) || actual.review_status !== "draft" || actual.revision <= t.revision)
+      throw Error("站点未确认完整草稿，请刷新原作品");
+    this.complete(t);
+  }
+
+  complete(t) {
+    this.grants.delete(t.id);
+    t.current = null;
+    this.write(t, "saved");
+  }
+
+  async dispatch(action, body, channel = "ui") {
+    if (action === "list") return this.source.list();
+    if (action === "validate") return this.validate(body, channel === "ui");
+    if (action === "status") return body.task ? this.status(body.task) : this.tasks();
+    if (action === "refresh") return this.refresh(body);
+    if (action === "start" || action === "resume") return this.start(body, channel);
+    if (channel !== "ui") throw Error("CLI 无此操作权限");
+    if (this.busy) throw Error("正在处理 Class 任务，请稍后再试");
+    if (action === "login") return this.api.open();
+    if (action === "connect") return this.connect();
+    if (action === "grant") return this.grant(body);
+    if (action === "disconnect") {
+      this.owner = null;
+      this.grants.clear();
+      return this.api.disconnect();
+    }
+    throw Error("未知 Class 草稿操作");
+  }
+}
+module.exports = { ClassDrafts };

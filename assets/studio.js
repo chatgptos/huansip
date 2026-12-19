@@ -130,9 +130,13 @@
   function art(p) {
     return current(p, "image", p.target === 'classroom' ? 'base-10' : 'adult') || p.assets.find((a) => a.kind === "image");
   }
+  const drafts = window.classDraftPanel({ api, el, message });
   function render() {
     const p = project();
-    $("#overview").hidden = !!p || filter === "accounts";
+    const publishing = !p && filter === "drafts";
+    $("#draft-panel").hidden = !publishing;
+    $(".worker-area").hidden = publishing;
+    $("#overview").hidden = !!p || filter === "accounts" || publishing;
     $("#detail").hidden = !p;
     $("#provider-panel").hidden = filter !== "accounts";
     $("#breadcrumb").textContent =
@@ -142,14 +146,19 @@
         : filter === "accounts"
           ? "生成工具与账号"
           : filter === "published"
-            ? "已上架作品"
+            ? "本机作品库"
             : "全部作品");
     for (const [id, key] of [
       ["all-projects", "all"],
       ["published-projects", "published"],
+      ["draft-center", "drafts"],
       ["accounts", "accounts"],
     ])
       $("#" + id).classList.toggle("selected", filter === key);
+    if (publishing) {
+      $("#breadcrumb").textContent = "制作工作区 / 发布中心";
+      return run(drafts.show);
+    }
     if (filter === "accounts") {
       $("#environment").replaceChildren(
         el(
@@ -716,6 +725,7 @@
   for (const [id, key] of [
     ["all-projects", "all"],
     ["published-projects", "published"],
+    ["draft-center", "drafts"],
     ["accounts", "accounts"],
   ])
     $("#" + id).onclick = () => {
@@ -728,7 +738,7 @@
     const hash = new URLSearchParams(location.hash.slice(1)),
       id = hash.get("project"),
       nextTab = hash.get("tab") || "flow",
-      view = ["all", "published", "accounts"].includes(hash.get("view")) ? hash.get("view") : "all";
+      view = ["all", "published", "accounts", "drafts"].includes(hash.get("view")) ? hash.get("view") : "all";
     if (selected === id && tab === nextTab && filter === view) return;
     selected = id;
     tab = nextTab;

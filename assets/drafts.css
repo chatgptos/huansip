@@ -1,0 +1,29 @@
+#draft-panel{overflow-wrap:anywhere}
+#draft-panel .section-heading label{display:flex;align-items:center;gap:12px;white-space:nowrap}
+#draft-panel select{width:auto;max-width:100%;text-overflow:ellipsis}
+#draft-panel label{display:block;font-size:13px;color:#665477;min-width:0}
+#draft-panel label>*{margin-top:4px}
+#draft-panel .class-line{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#draft-panel .class-line>:first-child{flex:1 1 225px;margin:0}
+#draft-panel .class-line #class-pet{width:100%;margin:0 0 0 12px;flex:1;min-width:0}
+#draft-panel .class-line label{display:flex;align-items:center}
+#draft-panel .muted{color:#756283;margin-top:6px}
+#draft-panel .class-grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}
+#draft-panel .class-grid button{padding:3px;flex-direction:column;font-size:11px;gap:1px;background:#f7f5fc;color:#665080;min-width:0}
+#draft-panel .class-grid button:hover{border-color:#7953ae}
+#draft-panel .dark button{background:#37344d;color:white}
+#draft-panel .class-grid img{width:100%;aspect-ratio:1;object-fit:contain}
+#class-art h3{font-size:13px;margin:14px 0 6px}
+#class-zoom img{width:100%;max-height:67vh;object-fit:contain}
+#draft-panel:has(.dark) #class-zoom img{background:#37344d}
+#class-preview{border-top:1px solid var(--line);padding-top:18px;margin-top:18px}
+#class-meta{margin-top:18px;display:grid;gap:12px}
+#class-meta .class-line{font-size:13px;color:#675281}
+#class-hint{margin:6px 0 0;color:#715298}
+#class-tasks progress{width:100%;accent-color:var(--primary);margin:8px 0}
+#class-tasks .draft-error{color:#a03751}
+#draft-panel button:disabled{cursor:not-allowed}
+@media(max-width:1100px){#draft-panel .class-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:700px){aside{grid-template-columns:repeat(2,1fr)}#draft-panel .class-line label{flex-basis:100%}#draft-panel .class-grid{gap:3px}#draft-panel .surface{padding:14px}#draft-panel .class-line button{flex:auto}#draft-panel .class-line>:first-child{flex-basis:100%}}
+
+body:has(#draft-panel:not([hidden])) #notice:empty{display:none}
