@@ -310,6 +310,7 @@ class ClassDrafts {
     }
     if (channel !== "ui") throw Error("CLI 无此操作权限");
     if (this.busy) throw Error("正在处理 Class 任务，请稍后再试");
+    if (action === "images") return this.source.images(body);
     if (action === "choose") return this.source.choose(body.kind);
     if (action === "login") {
       this.forget();

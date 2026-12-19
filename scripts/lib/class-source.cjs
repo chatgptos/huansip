@@ -25,10 +25,50 @@ function probe(input) {
 class ClassSource {
   constructor(home, roots) {
     this.projects = path.join(home, "projects");
+    this.imports = path.join(home, "class-imports");
     this.roots = roots;
     this.config = path.join(__dirname, "../../class-sources.local.json");
     this.selection = path.join(home, "class-sources.local.json");
     this.items = new Map();
+  }
+
+  // Only persist bytes for loose file selections. ZIPs and directories stay in place.
+  async images({ rows, name }) {
+    if (!Array.isArray(rows) || rows.length !== 20) throw Error("请分别选择十张基础图和十张学院装");
+    const seen = new Set();
+    const files = rows.map(({ slot, format, base64 }) => {
+      const match = /^(base|academy)-(10|[1-9])$/.exec(slot);
+      if (!match || seen.has(slot) || !["webp","png"].includes(format) ||
+          typeof base64 !== "string" || base64.length > 699052) throw Error("请核对图片等级、格式和大小");
+      seen.add(slot);
+      const data = Buffer.from(base64, "base64");
+      if (!data.length || data.length > 524288 || data.toString("base64") !== base64) throw Error("图片内容无效或超过 512 KiB");
+      return { group: match[1], file: match[2]+"."+format, data };
+    });
+    if (typeof name !== "string" || !name.trim() || [...name.trim()].length > 60) throw Error("请填写作品名");
+    fs.mkdirSync(this.imports, { recursive:true });
+    const tmp = fs.mkdtempSync(path.join(path.dirname(this.imports), "class-incoming-"));
+    try {
+      const meta = { version:1, name:name.trim(), images:{}, outfits:{academy:{}} };
+      for (const group of ["base","academy"]) fs.mkdirSync(path.join(tmp,group));
+      for (const {group,file,data} of files) {
+        fs.writeFileSync(path.join(tmp,group,file), data, {flag:"wx",mode:0o600});
+        (group === "base" ? meta.images : meta.outfits.academy)[file.split(".")[0]] = group+"/"+file;
+      }
+      fs.writeFileSync(path.join(tmp,"project.json"), JSON.stringify(meta), {flag:"wx"});
+      const validated = await probe({ action:"read", path:fs.realpathSync(tmp), label:meta.name });
+      const digest = sha(JSON.stringify(validated.rows.map(r => [r.slot,r.sha256])));
+      const dest = path.join(this.imports,digest);
+      if (!fs.existsSync(dest)) fs.renameSync(tmp,dest);
+      const file = fs.realpathSync(dest);
+      const id = sha(JSON.stringify([file,""])).slice(0,24);
+      this.items.set(id, { id, path:file, inner:"", label:meta.name, group:"选图导入" });
+      if ((await this.validate(id)).digest !== digest) throw Error("本地副本已变化，请核对导入目录");
+      return {id,digest};
+    } finally {
+      // The unique staging directory only contains files from this request.
+      if (fs.existsSync(tmp)) fs.rmSync(tmp,{recursive:true,force:true});
+    }
   }
 
   async choose(kind) {
@@ -49,6 +89,7 @@ class ClassSource {
   async list() {
     const items = new Map(), warnings = [];
     const roots = [this.projects];
+    if (fs.existsSync(this.imports)) roots.unshift(this.imports);
     try {
       if (fs.existsSync(this.selection))
         roots.unshift(JSON.parse(fs.readFileSync(this.selection, "utf8")).path);
@@ -62,7 +103,7 @@ class ClassSource {
         const root = fs.realpathSync(dir);
         for (const row of await probe({ action: "list", path: root })) {
           const id = sha(JSON.stringify([row.path, row.inner])).slice(0, 24);
-          items.set(id, { ...row, id, group: path.basename(root) });
+          items.set(id, { ...row, id, group: dir === this.imports ? "选图导入" : path.basename(root) });
         }
       } catch (e) { warnings.push(path.basename(dir) + " 读取失败"); }
     }

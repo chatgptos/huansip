@@ -27,3 +27,7 @@
 @media(max-width:700px){aside{grid-template-columns:repeat(2,1fr)}#draft-panel .class-line label{flex-basis:100%}#draft-panel .class-grid{gap:3px}#draft-panel .surface{padding:14px}#draft-panel .class-line button{flex:auto}#draft-panel .class-line>:first-child{flex-basis:100%}}
 
 body:has(#draft-panel:not([hidden])) #notice:empty{display:none}
+
+#loose-files{margin:14px 0;font-size:14px}
+#loose-files summary{color:#7042ac;cursor:pointer;font-weight:600}
+#loose-files input{max-width:100%;min-width:0}#loose-files label{min-width:0}

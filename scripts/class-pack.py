@@ -44,6 +44,15 @@ def limited(source, name, limit):
     return data
 
 
+def folders(archive):
+    result = set()
+    for n in archive.namelist():
+        match = re.fullmatch(r"([^/\\]+)/(?:(?:base/1\.(?:webp|png))|project\.json)", n)
+        if match and match[1] not in (".", "..", "__MACOSX"):
+            result.add(match[1] + "/")
+    return sorted(result)
+
+
 def catalog(root):
     # Only inspect names in the outer directory/ZIP. Decode images on selection.
     def entry(file, inner="", label=None):
@@ -60,7 +69,13 @@ def catalog(root):
                 except (OSError, ValueError, KeyError):
                     return
             else:
-                yield entry(file, label=file.name)
+                label = file.name
+                if re.fullmatch("[0-9a-f]{64}", file.name) and (file / "project.json").is_file():
+                    try:
+                        label = json.loads(limited(file, "project.json", 2**21))["name"]
+                    except (OSError, ValueError, KeyError, TypeError):
+                        pass
+                yield entry(file, label=label)
 
     if root.is_dir() and ((root / "project.json").is_file() or (root / "base").is_dir()):
         yield from directory(root)
@@ -76,6 +91,8 @@ def catalog(root):
                     if "project.json" in z.namelist() or "base/1.webp" in z.namelist() or "base/1.png" in z.namelist():
                         yield entry(file)
                     else:
+                        for prefix in folders(z):
+                            yield entry(file, prefix, label=prefix[:-1])
                         for name in z.namelist():
                             if name.lower().endswith(".zip") and not name.startswith("__MACOSX/"):
                                 yield entry(file, name)
@@ -83,13 +100,13 @@ def catalog(root):
                 continue
 
 
-def read_pack(source, label):
+def read_pack(source, label, prefix=""):
     from PIL import Image
     names = source.namelist() if isinstance(source, zipfile.ZipFile) else None
-    has = (lambda n: n in names) if names is not None else (lambda n: (source / n).is_file())
+    has = (lambda n: prefix + n in names) if names is not None else (lambda n: (source / n).is_file())
     obj = {}
     if has("project.json"):
-        obj = json.loads(limited(source, "project.json", 2**21).decode("utf-8-sig"))
+        obj = json.loads(limited(source, prefix + "project.json", 2**21).decode("utf-8-sig"))
         check(isinstance(obj, dict) and obj.get("target", "classroom") == "classroom",
               "幻兽学院项目不能投递到 Class")
     native = obj.get("target") == "classroom"
@@ -120,7 +137,7 @@ def read_pack(source, label):
                 check(len(choices) == 1, f"{slot} 缺图或 PNG / WebP 重名")
                 name = choices[0]
                 check(not obj or mapping[str(level)] == name, f"{slot} 配置和文件不一致")
-            data = limited(source, name, LIMIT)
+            data = limited(source, prefix + name, LIMIT)
             sha = hashlib.sha256(data).hexdigest()
             check(not native or sha == assets[slot]["sha256"], f"{slot} 已审原图发生变动")
             try:
@@ -166,14 +183,19 @@ def run(request):
     if request["action"] == "list":
         return list(catalog(root))
     with ExitStack() as stack:
-        source = root
+        source, prefix = root, ""
         if root.is_file():
             check(root.stat().st_size <= 256 * 2**20, "压缩包过大")
             source = stack.enter_context(zipfile.ZipFile(root))
-            if request.get("inner"):
+            if request.get("inner","").endswith("/"):
+                prefix = request["inner"]
+                check(prefix in folders(source), "找不到原宠物目录")
+            elif request.get("inner"):
                 nested = limited(source, request["inner"], 16 * 2**20)
                 source = stack.enter_context(zipfile.ZipFile(io.BytesIO(nested)))
-        return read_pack(source, request["label"])
+                if "project.json" not in source.namelist() and len(folders(source)) == 1:
+                    prefix = folders(source)[0]
+        return read_pack(source, request["label"], prefix)
 
 
 if __name__ == "__main__":

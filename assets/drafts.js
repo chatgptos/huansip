@@ -26,6 +26,15 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
           <label>本地宠物<select id="class-pet" aria-label="选择本地宠物"></select></label>
           <button id="class-dir">选目录</button><button id="class-zip">选 ZIP</button><button id="class-reload">刷新目录</button><button id="class-check" class="primary">校验并预览</button>
         </div>
+        <details id="loose-files"><summary>直接选择 20 张图片</summary>
+          <p>基础图和学院装各选 10 张。文件名用 1 到 10（可带前导零），支持透明 PNG、WebP，每张最多 512 KiB。</p>
+          <div class="class-line">
+            <label>作品名<input id="loose-name" maxlength="60"></label>
+            <label>基础图<input id="loose-base" type="file" multiple accept=".png,.webp"></label>
+            <label>学院装<input id="loose-academy" type="file" multiple accept=".png,.webp"></label>
+            <button id="loose-check">保存本机副本并预览</button>
+          </div>
+        </details>
         <div id="source-info" class="muted" role="status"></div>
         <div id="class-preview" hidden>
           <div class="class-line"><h2 id="class-title"></h2><span class="badge good" id="check-result"></span>
@@ -163,7 +172,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
   click("#dark-preview", () => {
     $("#dark-preview").textContent = $("#class-art").classList.toggle("dark") ? "浅色背景" : "深色背景";
   });
-  click("#class-check", async () => {
+  async function preview() {
     clear();
     if (!select.value) throw Error("请先选择宠物");
     $("#source-info").textContent = "正在解码原图，检查尺寸、透明度和重复图片…";
@@ -194,6 +203,34 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     }
     $("#class-preview").hidden = false;
     $("#class-hint").textContent = account?.canCreate ? "" : "登录并连接 Class 后即可上传。";
+  }
+  click("#class-check", preview);
+  click("#loose-check", async () => {
+    const rows = [], name = $("#loose-name").value.trim();
+    if (!name) throw Error("请填写作品名");
+    for (const group of ["base","academy"]) {
+      const files = [...$("#loose-"+group).files];
+      if (files.length !== 10) throw Error("每组都需要选择十张图");
+      for (const file of files) {
+        const parts = /^0*(10|[1-9])\.(png|webp)$/i.exec(file.name);
+        if (!parts || file.size > 524288) throw Error(file.name+" 请检查文件名和大小");
+        const slot = group+"-"+parts[1];
+        if (rows.some(r=>r.slot===slot)) throw Error(slot+" 等级重复");
+        const base64 = await new Promise((resolve,reject)=>{
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result.split(",")[1]);
+          reader.onerror = () => reject(Error("无法读取 "+file.name));
+          reader.readAsDataURL(file);
+        });
+        rows.push({slot, format:parts[2].toLowerCase(), base64});
+      }
+    }
+    const result = await call("images", {rows, name});
+    await list();
+    select.value = result.id;
+    await preview();
+    form.elements.name.value = name;
+    $("#loose-files").open = false;
   });
   const body = () => ({ id: pack.id, digest: pack.digest, fields: Object.fromEntries(new FormData(form)) });
   form.onsubmit = (e) => {

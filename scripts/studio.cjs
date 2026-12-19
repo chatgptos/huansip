@@ -169,12 +169,12 @@ async function serve() {
       res.end(JSON.stringify(data));
     };
   let port;
-  const readBody = async (req) => {
+  const readBody = async (req, limit = 1048576) => {
     let size = 0,
       parts = [];
     for await (const b of req) {
       size += b.length;
-      if (size > 1048576) fail("请求过大", 413);
+      if (size > limit) fail("请求过大", 413);
       parts.push(b);
     }
     return parts.length ? JSON.parse(Buffer.concat(parts)) : {};
@@ -225,7 +225,7 @@ async function serve() {
         fail("本地操作验证失败，请从工作台操作", 403);
       const draft = /^\/api\/classroom\/([a-z]+)$/.exec(route);
       if (req.method === "POST" && draft) {
-        const result = await drafts.dispatch(draft[1], await readBody(req),
+        const result = await drafts.dispatch(draft[1], await readBody(req, draft[1] === "images" ? 15 * 1024 * 1024 : undefined),
           req.headers["x-studio-client"] === "cli" ? "cli" : "ui");
         return json(res, 200, result);
       }
