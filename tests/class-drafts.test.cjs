@@ -132,13 +132,19 @@ test("changed images, server duplicates, revision conflicts and concurrent jobs 
 
 test("Class session restricts calls to the site, reports status, never returns login token", async () => {
   const s = new ClassSession();
-  s.page = { isClosed: () => false, request: { async fetch(url, options) {
-    assert.equal(options.maxRedirects, 0);
-    assert.equal(new URL(url).origin, "https://class.bjcwyuan.com");
-    const user = { id: "me", username: "author" };
-    return { async dispose() {}, status: () => 200, ok: () => true,
-      async json() { return url.endsWith("/me") ? { user, token: "private" } : { can_create: true }; } };
-  }}};
+  const origin = "https://class.bjcwyuan.com";
+  s.page = { isClosed: () => false, url: () => origin, async evaluate(fn, args) {
+    return require("node:vm").runInNewContext("("+fn+")(args)", { URL, AbortSignal, args, location:{origin},
+      fetch: async (url, options) => {
+        assert.equal(options.redirect, "error");
+        assert.equal(new URL(url).origin, origin);
+        const user = { id: "me", username: "author" };
+        return { status: 200, ok: true, async json() {
+          return url.endsWith("/me") ? { user, token: "private" } : { can_create: true };
+        }};
+      }
+    });
+  }};
   assert(!JSON.stringify(await s.identify()).includes("private"));
   await s.disconnect();
   await assert.rejects(s.identify(), /登录/);

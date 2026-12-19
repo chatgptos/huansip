@@ -101,19 +101,36 @@ class ClassDrafts {
     return { ...pack, granted, rows: preview ? pack.rows : pack.rows.map(({ base64, ...r }) => r) };
   }
 
+  forget() {
+    this.owner = null;
+    this.grants.clear();
+  }
+
+  async identity() {
+    try { return await this.api.identify(); }
+    catch (error) { if (error.status === 401) this.forget(); throw error; }
+  }
+
   async connect() {
-    const identity = await this.api.identify();
-    if (this.owner !== identity.owner) this.grants.clear();
+    const identity = await this.identity();
+    if (this.owner !== identity.owner || !identity.canCreate) this.grants.clear();
     this.owner = identity.owner;
     const { owner, ...display } = identity;
     return display;
   }
 
   async author(write = true) {
-    if (!this.owner) throw Error("请先在工作台连接 Class 账号");
-    const account = await this.api.identify();
-    if (account.owner !== this.owner) throw Error("登录身份已改变，请重新连接并核对账号");
-    if (write && !account.canCreate) throw Error("该账号暂无开发协作创作权限");
+    const expected = this.owner;
+    if (!expected) throw Error("请先在工作台连接 Class 账号");
+    const account = await this.identity();
+    if (account.owner !== expected || this.owner !== expected) {
+      this.forget();
+      throw Error("登录身份已改变，请重新连接并核对账号");
+    }
+    if (write && !account.canCreate) {
+      this.grants.clear();
+      throw Error("该账号暂无开发协作创作权限");
+    }
     return account.owner;
   }
 
@@ -183,6 +200,7 @@ class ClassDrafts {
       task.error = null;
       this.write(task, "checking");
       this.finished = this.transfer(task, pack).catch(error => {
+        if (error.status === 401) this.forget();
         task.error = error.message;
         this.write(task, "failed");
       }).finally(unlock);
@@ -293,12 +311,14 @@ class ClassDrafts {
     if (channel !== "ui") throw Error("CLI 无此操作权限");
     if (this.busy) throw Error("正在处理 Class 任务，请稍后再试");
     if (action === "choose") return this.source.choose(body.kind);
-    if (action === "login") return this.api.open();
+    if (action === "login") {
+      this.forget();
+      return this.api.open();
+    }
     if (action === "connect") return this.connect();
     if (action === "grant") return this.grant(body);
     if (action === "disconnect") {
-      this.owner = null;
-      this.grants.clear();
+      this.forget();
       return this.api.disconnect();
     }
     throw Error("未知 Class 草稿操作");

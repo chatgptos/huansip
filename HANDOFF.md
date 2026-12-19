@@ -1,5 +1,9 @@
 # CLASS-PUBLISH-01 · 交接给幻兽学院 Codex
 
+## P3-05 · Class 本人连接
+
+接管基线 8cc5e362，统一开发分支 codex/huansip-p3-workbench。发布中心打开 Class 官网，在该窗口登录并保持开启，等待自动确认或点连接账号。会话内同源请求，分开提示账号与创作中心的 401，失效清除授权，按原任务重连。保留服务端权限检查。离线会话与草稿测试已覆盖。真实账号与单宠回读待验，未代签、送审或上架。
+
 ## 2026-12-20 · 最新交接，后文为阶段历史
 
 - 仓库 https://github.com/chatgptos/huansip.git ，分支 codex/class-publish-01。最新功能提交 ed7ae95cf7eb825cae560b2239c1283043692d1b。交接提交以 git rev-parse HEAD 及 bundle 的同名分支为准。保留 main、原制造机与 Class 仓库，后续制造机开发由幻兽学院 Codex 接管。

@@ -57,7 +57,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
   function buttons() {
     $("#class-upload").disabled = $("#class-grant").disabled = !pack || !account?.canCreate || working;
     $("#class-grant").textContent = granted ? "撤销此稿 CLI 授权" : "允许 CLI 上传此稿";
-    $("#class-logout").hidden = !account;
+    $("#class-logout").hidden = !account && !loginTimer;
     select.disabled = working;
   }
   async function run(work, node) {
@@ -69,6 +69,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     message("");
     try { await work(); }
     catch (e) {
+      if (/HTTP 401|身份已改变|请先在工作台连接/.test(e.message)) forget(e.message);
       message(e.message, true);
       $("#class-hint").textContent = e.message;
     } finally {
@@ -112,23 +113,51 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       select.value = choice.id;
     });
   }
+  let loginTimer, loginAttempt = 0;
+  function forget(text) {
+    clearTimeout(loginTimer);
+    loginTimer = null;
+    loginAttempt++;
+    account = null;
+    granted = false;
+    $("#class-identity").textContent = "尚未连接 Class";
+    $("#session-info").textContent = text;
+    buttons();
+  }
+  async function connect(attempt, retries = 0) {
+    try {
+      const next = await call("connect");
+      if (attempt !== loginAttempt) return;
+      account = { ...next, since: Date.now() };
+      $("#class-identity").textContent = "Class · " + account.account;
+      $("#session-info").textContent = account.canCreate
+        ? "已连接 · 请保留登录窗口" + (Number.isInteger(account.projects) ? " · 已有 " + account.projects + " 份作品" : "")
+        : "已登录，需在 Class 使用已开通开发协作的主账号。";
+      $("#class-hint").textContent = "";
+      buttons();
+    } catch (e) {
+      if (attempt !== loginAttempt) return;
+      if (retries && /账号未登录或登录已过期|窗口已切换/.test(e.message)) {
+        loginTimer = setTimeout(() => connect(attempt, retries - 1), 4000);
+        return;
+      }
+      forget(e.message);
+    }
+  }
   click("#class-login", async () => {
+    forget("请在即将打开的 Class 窗口登录。");
     await call("login");
-    $("#session-info").textContent = "请在 Class 登录并保留窗口，然后点击连接账号。";
+    $("#session-info").textContent = "请在 Class 窗口完成登录并保持开启。两分钟内自动连接，也可以手动连接。";
+    const attempt = loginAttempt;
+    loginTimer = setTimeout(() => connect(attempt, 29), 4000);
   });
   click("#class-connect", async () => {
-    account = null;
-    account = await call("connect");
-    $("#class-identity").textContent = "Class · " + account.account;
-    $("#session-info").textContent = account.canCreate ? "已连接 · 账号下已有 " + account.projects + " 份作品" : "暂无开发协作创作权限";
-    $("#class-hint").textContent = "";
+    forget("正在核对 Class 身份和创作权限…");
+    await connect(loginAttempt);
   });
   click("#class-logout", async () => {
     await call("disconnect");
-    account = null;
-    granted = false;
-    $("#class-identity").textContent = "已断开 Class";
-    $("#session-info").textContent = "重新登录后可继续原账号的任务。";
+    forget("已断开。重新登录后可继续原账号的任务。");
   });
   $("#class-zoom button").onclick = () => $("#class-zoom").close();
   click("#dark-preview", () => {
@@ -211,6 +240,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     clearTimeout(polling);
     const rows = await call("status");
     const panel = $("#class-tasks");
+    if (account && rows.some(t => t.error?.includes("HTTP 401") && Date.parse(t.updatedAt) >= account.since)) forget("会话失效，重新登录后从断点继续。");
     panel.replaceChildren();
     if (!rows.length) panel.append(el("p", "尚无上传任务", { class: "muted" }));
     for (const t of rows) {

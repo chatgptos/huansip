@@ -14,7 +14,7 @@
   "scripts": {
     "start": "node scripts/studio.cjs serve",
     "doctor": "node scripts/studio.cjs doctor",
-    "test": "node integrations/deepseek-harness/verify.cjs && node --test tests/class-drafts.test.cjs",
+    "test": "node integrations/deepseek-harness/verify.cjs && node --test tests/class-drafts.test.cjs tests/class-session.test.cjs",
     "test:class-browser": "node tests/class-browser.cjs",
     "start:class": "node scripts/studio.cjs serve --port 13121"
   },
