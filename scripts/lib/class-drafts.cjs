@@ -28,10 +28,22 @@ function mapped(task, p) {
     });
 }
 
+// Preserve the author's successful first draft separately from the latest review state.
+function verifiedDraft(task) {
+  if (task.verifiedDraft?.projectId === task.projectId && task.projectId) return task.verifiedDraft;
+  const r = task.remote;
+  if (task.state === "saved" && r?.status === "draft" && r.mapped &&
+      task.projectId && Object.keys(task.received).length === 20)
+    return { projectId: task.projectId, revision: r.revision, checkedAt: r.checkedAt };
+}
+
 function inspect(task, p) {
   if (!projectId.test(p?.id) || p.id !== task.projectId || !Number.isInteger(p.revision) ||
       !p.review_status || !p.draft) throw Error("Class 作品回读无效");
+  task.verifiedDraft ??= verifiedDraft(task);
   task.remote = { revision: p.revision, status: p.review_status,
+    submissionId: p.submission_id || null, versionId: p.draft.version_id || null,
+    live: typeof p.live === "boolean" ? p.live : null,
     visibility: p.visibility, checkedAt: now(), mapped: !!mapped(task, p) };
   return task.remote.mapped && Object.entries(task.fields).every(([k, v]) => p.draft[k] === v);
 }
@@ -61,6 +73,7 @@ class ClassDrafts {
 
   write(task, state) {
     task.state = state;
+    if (state === "saved") task.verifiedDraft ??= verifiedDraft(task);
     task.updatedAt = now();
     const file = this.file(task.id), tmp = file + "." + randomUUID() + ".part";
     fs.writeFileSync(tmp, JSON.stringify(task), { flag: "wx", mode: 0o600, flush: true });
@@ -72,7 +85,7 @@ class ClassDrafts {
     const interrupted = !["saved", "failed"].includes(t.state) && this.active !== id;
     return { task: id, name: t.fields.name, source: t.source, target: t.target, via: t.via,
       state: interrupted ? "interrupted" : t.state, confirmed: Object.keys(t.received).length,
-      current: t.current, projectId: t.projectId, remote: t.remote, error: t.error, updatedAt: t.updatedAt };
+      current: t.current, projectId: t.projectId, verifiedDraft: verifiedDraft(t), remote: t.remote, error: t.error, updatedAt: t.updatedAt };
   }
 
   tasks() {
@@ -108,7 +121,7 @@ class ClassDrafts {
 
   manualVerified(owner) {
     return this.tasks().some(row => row.via === "ui" && row.state === "saved" &&
-      row.remote?.mapped && row.remote.status === "draft" && this.read(row.task).owner === owner);
+      row.remote?.mapped && row.verifiedDraft && this.read(row.task).owner === owner);
   }
 
   async grant(body) {

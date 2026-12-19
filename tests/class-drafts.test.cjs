@@ -161,3 +161,36 @@ test("CLI limited to one authorized digest after first manual success", async t 
   assert.equal(s.tasks()[0].via, "cli");
   await assert.rejects(s.start(body, "cli"), /允许 CLI/);
 });
+
+test("verified manual draft remains eligible after review, publication and restart", async t => {
+  const { api, open, body, pack, dir } = fixture(t);
+  const s = await open();
+  const { task } = await s.start(body);
+  await s.finished;
+  const old = s.read(task);
+  assert.equal(old.remote.status, "draft");
+  // Simulate a receipt created by the previous workbench.
+  delete old.verifiedDraft;
+  fs.writeFileSync(path.join(dir, "class-drafts", task + ".json"), JSON.stringify(old));
+  api.p.review_status = "pending";
+  api.p.submission_id = "submission-1";
+  api.p.revision++;
+  const pending = await s.refresh({ task });
+  assert.equal(pending.remote.status, "pending");
+  assert.equal(s.manualVerified(api.owner), true);
+  assert.equal(pending.verifiedDraft.revision, 2);
+  api.p.review_status = "published";
+  api.p.visibility = "published";
+  api.p.live = true;
+  api.p.revision++;
+  const current = await s.refresh({ task });
+  assert.equal(current.remote.live, true);
+  assert.equal(current.remote.submissionId, "submission-1");
+  assert.deepEqual(current.verifiedDraft, pending.verifiedDraft);
+  pack.digest = body.digest = sha("second");
+  const reopened = await open();
+  assert.equal((await reopened.grant(body)).granted, true);
+  assert.equal(reopened.manualVerified("unrelated"), false);
+  assert.equal(api.creates, 1);
+  assert.equal(api.saves, 1);
+});
