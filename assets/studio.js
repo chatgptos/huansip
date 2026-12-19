@@ -324,6 +324,12 @@
         message("已导出到 " + r.path);
       }),
     );
+    if (p.target !== "classroom") {
+      actions.append(button("图片先上架 · 视频后补", () => mutate(p, "publish", {mediaMode:"image-first"})));
+      const pending = p.published?.videoPending;
+      pub.append(el("p", pending?.length ? "本机图片版待补充 · " + pending.map(s => state.labels[s] || s).join("、") +
+        "。补齐并审核后发布新版本，原版保留。" : "图片版需要五张形态全部审核通过。学院在线投稿仍需四段动作。", {class:"muted"}));
+    }
     pub.append(actions);
     panel.append(pub);
   }

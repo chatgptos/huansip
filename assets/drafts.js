@@ -9,7 +9,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       <article class="surface">
         <div class="class-line"><h2>幻兽学院 · 五个形态与四段动作</h2>
           <button id="academy-create" class="primary">新建学院作品</button></div>
-        <p>在制作档案中逐项审核，九项通过后收入本机作品库，再导出学院素材包。</p>
+        <p>五个形态通过审核可先存图片版，补齐四段动作后发布完整版本。</p>
         <div class="muted">站点投稿沿用学院 PetAgent 授权和独立审核。远程作品号以学院回执为准，当前页面只显示本机档案。</div>
       </article>
       <div id="academy-projects"></div>
@@ -257,7 +257,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       const row = el("div", null, { class: "class-line" });
       const open = el("button", "查看制作与审核");
       open.onclick = () => openProject(p.id);
-      row.append(el("strong", p.name + " · 已审核 " + p.progress.completedSlots + "/9"), open);
+      row.append(el("strong", p.name + " · 已审核 " + p.progress.completedSlots + "/9" + (p.published?.mediaMode === "image-first" ? " · 本机图片版" : "")), open);
       if (p.status === "published") {
         const download = el("button", "导出学院素材包", { class: "primary" });
         download.onclick = () => run(async () => {

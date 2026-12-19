@@ -352,9 +352,16 @@ class Studio {
   }
   publish(id, input) {
     return this.change(id, input.revision, (p) => {
-      const selected = [...required(p).images.map((s) => ["image", s]), ...required(p).videos.map((s) => ["video", s])].map(
-        ([k, s]) => this.current(p, k, s),
-      );
+      if (input.mediaMode && !["complete", "image-first"].includes(input.mediaMode))
+        fail("上架模式无效");
+      const imageFirst = input.mediaMode === "image-first";
+      if (imageFirst && p.target === "classroom") fail("Class 必须审核双套装全部 20 张图");
+      const slots = required(p);
+      const selected = [
+        ...slots.images.map(slot => this.current(p, "image", slot)),
+        ...slots.videos.map(slot => this.current(p, "video", slot))
+          .filter(a => !imageFirst || a?.review?.state === "approved"),
+      ];
       if (selected.some((a) => !a || a.review?.state !== "approved"))
         fail("目标产品所需素材须全部通过审核，不能把缺项预览上架", 409);
       if (new Set(selected.filter((a) => a.kind === "image").map((a) => a.sha256)).size !== required(p).images.length)
@@ -370,6 +377,8 @@ class Studio {
         version: (p.published?.version || 0) + 1,
         assetIds: selected.map((a) => a.id),
         scope: "local-production-catalogue",
+        ...(imageFirst ? { mediaMode:"image-first", videoPending:slots.videos.filter(slot =>
+          !selected.some(a => a.kind === "video" && a.slot === slot)) } : {}),
       };
       p.publications ||= [];
       p.publications.push(p.published);
@@ -419,6 +428,7 @@ class Studio {
         originKind: "original",
         availableSkinSlots: [],
         mediaPresentationVersion: 2,
+        ...(p.published.mediaMode === "image-first" ? { mediaMode:"image-first" } : {}),
       },
       levelCount: p.levelCount,
       formLevelStarts: p.formLevelStarts,
