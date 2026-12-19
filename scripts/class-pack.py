@@ -147,6 +147,20 @@ def read_pack(source, label):
 
 
 def run(request):
+    if request["action"] == "choose":
+        from tkinter import Tk, filedialog
+        window = Tk()
+        window.withdraw()
+        try:
+            window.attributes("-topmost", True)
+            if request.get("kind") == "zip":
+                value = filedialog.askopenfilename(parent=window, title="选择 Class 投稿 ZIP",
+                                                   filetypes=[("Class 投稿包", "*.zip")])
+            else:
+                value = filedialog.askdirectory(parent=window, title="选择 Class 宠物目录或作品库", mustexist=True)
+            return {"selected": value or None}
+        finally:
+            window.destroy()
     root = Path(request["path"])
     check(root.is_absolute() and root.exists() and root.resolve() == root, "目录不存在或是链接")
     if request["action"] == "list":
@@ -168,7 +182,7 @@ if __name__ == "__main__":
     except ValueError as error:
         result = {"error": str(error)[:200]}
     except ImportError:
-        result = {"error": "校验需要 Python 和 Pillow"}
+        result = {"error": "请检查 Python、Pillow 和 Tk 目录选择组件"}
     except (KeyError, AttributeError, TypeError, zipfile.BadZipFile, OSError, RuntimeError):
         result = {"error": "无法读取项目，请核对 project.json、素材权限或 ZIP 结构"}
     print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))

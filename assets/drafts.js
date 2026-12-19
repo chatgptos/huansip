@@ -24,7 +24,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       <article class="surface">
         <div class="class-line">
           <label>本地宠物<select id="class-pet" aria-label="选择本地宠物"></select></label>
-          <button id="class-reload">刷新目录</button><button id="class-check" class="primary">校验并预览</button>
+          <button id="class-dir">选目录</button><button id="class-zip">选 ZIP</button><button id="class-reload">刷新目录</button><button id="class-check" class="primary">校验并预览</button>
         </div>
         <div id="source-info" class="muted" role="status"></div>
         <div id="class-preview" hidden>
@@ -65,6 +65,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     working = true;
     buttons();
     if (node) node.disabled = true;
+    $("#publish-platform").disabled = true;
     message("");
     try { await work(); }
     catch (e) {
@@ -73,6 +74,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     } finally {
       working = false;
       if (node) node.disabled = false;
+      $("#publish-platform").disabled = false;
       buttons();
     }
   }
@@ -102,6 +104,14 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
   }
   select.onchange = clear;
   click("#class-reload", list);
+  for (const [selector, kind] of [["#class-dir", "directory"], ["#class-zip", "zip"]]) {
+    click(selector, async () => {
+      const choice = await call("choose", { kind });
+      if (choice.canceled) return;
+      await list();
+      select.value = choice.id;
+    });
+  }
   click("#class-login", async () => {
     await call("login");
     $("#session-info").textContent = "请在 Class 登录并保留窗口，然后点击连接账号。";
@@ -130,6 +140,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     $("#source-info").textContent = "正在解码原图，检查尺寸、透明度和重复图片…";
     try { pack = await call("validate", { id: select.value }); }
     catch (e) { $("#source-info").textContent = e.message; throw e; }
+    granted = pack.granted;
     $("#class-title").textContent = pack.fields.name;
     $("#source-info").textContent = "点选任一等级可放大预览";
     $("#check-result").textContent = "20 / 20 通过 · " +
@@ -160,7 +171,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     e.preventDefault();
     run(async () => {
       if (!account?.canCreate || !pack) return;
-      const task = await call("start", body());
+      await call("start", body());
       $("#class-hint").textContent = "请在下方查看任务进度与 Class 回执。";
       await tasks();
       $("#class-tasks").scrollIntoView({ block: "nearest" });

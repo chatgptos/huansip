@@ -83,7 +83,9 @@ class ClassDrafts {
 
   async validate({ id }, preview) {
     const pack = await this.source.validate(id);
-    return { ...pack, rows: preview ? pack.rows : pack.rows.map(({ base64, ...r }) => r) };
+    const grant = this.grants.get(this.key(this.owner, pack.digest));
+    const granted = !!(grant && grant.source === id && Date.now() < grant.until);
+    return { ...pack, granted, rows: preview ? pack.rows : pack.rows.map(({ base64, ...r }) => r) };
   }
 
   async connect() {
@@ -212,7 +214,8 @@ class ClassDrafts {
         throw e;
       }
     }
-    if (!projectId.test(project?.id) || !Number.isInteger(project.revision)) throw Error("未确认真实作品 ID");
+    if (!projectId.test(project?.id) || !Number.isInteger(project.revision) ||
+        (t.creating && project.review_status !== "draft")) throw Error("未确认真实作品 ID");
     t.projectId = project.id;
     t.revision = project.revision;
     this.write(t, "checking");
@@ -270,9 +273,13 @@ class ClassDrafts {
     if (action === "validate") return this.validate(body, channel === "ui");
     if (action === "status") return body.task ? this.status(body.task) : this.tasks();
     if (action === "refresh") return this.refresh(body);
-    if (action === "start" || action === "resume") return this.start(body, channel);
+    if (action === "start" || action === "resume") {
+      if (action === "resume" ? !body.task : !!body.task) throw Error("任务参数不匹配");
+      return this.start(body, channel);
+    }
     if (channel !== "ui") throw Error("CLI 无此操作权限");
     if (this.busy) throw Error("正在处理 Class 任务，请稍后再试");
+    if (action === "choose") return this.source.choose(body.kind);
     if (action === "login") return this.api.open();
     if (action === "connect") return this.connect();
     if (action === "grant") return this.grant(body);

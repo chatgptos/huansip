@@ -2,7 +2,11 @@
 
 让 AI 在本地领取制作任务、保存提示词、上传真实图片和视频，让人能查看进度、原图和审核结果。
 
-制作台本身不需要安装 npm 依赖。它不附带模型，也不在后台自动扣费。
+原有本地制作功能可以直接运行。Class 远程草稿需要 Python 3、Pillow、Edge 和可选依赖 playwright-core。上传已有图片不调用模型。
+
+## CLASS-PUBLISH-01 · 在当前分支使用发布中心
+
+在本地扩展分支运行 `npm ci` 和 `npm run start:class`，打开 [发布中心](http://127.0.0.1:13121/#view=drafts)。已有工作台在运行时，直接使用启动时显示的网址。请保留 .pet-production 下的上传记录。详细操作和恢复方法见 [Class 草稿指南](references/class-drafts.md) 和 [交接](HANDOFF.md)。下方 GitHub 命令只适用于原公开版，当前扩展未推送。
 
 ## 快速运行
 

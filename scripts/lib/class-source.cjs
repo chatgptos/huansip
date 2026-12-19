@@ -8,7 +8,7 @@ function probe(input) {
   return new Promise((resolve, reject) => {
     const proc = execFile(process.env.PET_STUDIO_PYTHON || "python",
       ["-I", path.join(__dirname, "../class-pack.py")],
-      { windowsHide: true, timeout: 45000, maxBuffer: 18 * 1024 * 1024 },
+      { windowsHide: true, timeout: input.action === "choose" ? 180000 : 45000, maxBuffer: 18 * 1024 * 1024 },
       (err, output) => {
         if (err) return reject(Error("无法读取素材，请检查 Python、Pillow 与目录大小"));
         try {
@@ -24,15 +24,40 @@ function probe(input) {
 
 class ClassSource {
   constructor(home, roots) {
-    const file = path.join(__dirname, "../../class-sources.local.json");
-    this.roots = [path.join(home, "projects"), ...(roots ??
-      (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : []))];
+    this.projects = path.join(home, "projects");
+    this.roots = roots;
+    this.config = path.join(__dirname, "../../class-sources.local.json");
+    this.selection = path.join(home, "class-sources.local.json");
     this.items = new Map();
+  }
+
+  async choose(kind) {
+    if (!["zip", "directory"].includes(kind)) throw Error("请选择 ZIP 或目录");
+    const { selected } = await probe({ action: "choose", kind });
+    if (!selected) return { canceled: true };
+    const root = fs.realpathSync(selected);
+    if (root === path.parse(root).root || (kind === "zip" && !root.toLowerCase().endsWith(".zip")))
+      throw Error("请选择具体投稿包或宠物目录");
+    const candidates = await probe({ action: "list", path: root });
+    if (!candidates.length) throw Error("未识别到 Class 目录或素材包");
+    const temp = this.selection + ".part";
+    fs.writeFileSync(temp, JSON.stringify({ path: root }), { mode: 0o600 });
+    fs.renameSync(temp, this.selection);
+    return { id: sha(JSON.stringify([candidates[0].path, candidates[0].inner])).slice(0, 24) };
   }
 
   async list() {
     const items = new Map(), warnings = [];
-    for (const dir of new Set(this.roots)) {
+    const roots = [this.projects];
+    try {
+      if (fs.existsSync(this.selection))
+        roots.unshift(JSON.parse(fs.readFileSync(this.selection, "utf8")).path);
+      const custom = this.roots ?? (fs.existsSync(this.config)
+        ? JSON.parse(fs.readFileSync(this.config, "utf8").replace(/^\uFEFF/, "")) : []);
+      if (!Array.isArray(custom) || !custom.every(p => typeof p === "string" && path.isAbsolute(p))) throw Error();
+      roots.push(...custom);
+    } catch { warnings.push("请检查 class-sources.local.json 配置"); }
+    for (const dir of new Set(roots.filter(p => typeof p === "string" && p))) {
       try {
         const root = fs.realpathSync(dir);
         for (const row of await probe({ action: "list", path: root })) {
