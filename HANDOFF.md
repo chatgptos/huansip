@@ -1,4 +1,34 @@
-# CLASS-PUBLISH-01 · 本机接续
+# CLASS-PUBLISH-01 · 交接给幻兽学院 Codex
+
+## 2026-12-20 · 最新交接，后文为阶段历史
+
+- 仓库 https://github.com/chatgptos/huansip.git ，分支 codex/class-publish-01。最新功能提交 ed7ae95cf7eb825cae560b2239c1283043692d1b。交接提交以 git rev-parse HEAD 及 bundle 的同名分支为准。保留 main、原制造机与 Class 仓库，后续制造机开发由幻兽学院 Codex 接管。
+- 真实站点尚未通过验收。本机发布中心在 13121 正常响应。作者连接最近一次返回 HTTP 401，真实工作区 class-status 返回空数组。琴弦鹿、低音鲸、鼓槌猴均无本次可验证作品号、草稿、提交号或上架回执。请勿把下面的隔离结果写成线上成功。
+- 本次仅做实际使用检查和交接。以原 tests/class-browser.cjs 运行实际本地素材，测试进程对 Class 的响应做隔离替换。UI 读琴弦鹿，CLI 读低音鲸并在第 7 张失败后继续，Harness bridge 读鼓槌猴。三只共 60 图通过，学院九工位正常。额外对 Node 测试进程及直接 CLI 启用非回环网络拒绝，记录到 class-start、class-retry、class-status 和本机 /api/classroom 路径，未触发外网拦截。无需模型或生成密钥。没有用真实账号提交测试数据。
+- 关联生态总纲 P3-02 制造机与工具适配、P3-05 人工与 AI 草稿投稿、P3-06 人工审核、批量与发行。仅为专项接续，不改变总纲阶段或负责人验收状态。保留旧收据，避免重复建稿。
+
+### 本机启动和导入
+
+1. 在 D:/code/huansip-class-publish-01 执行 node scripts/studio.cjs class-status 查询已有服务和任务。已有服务可直接访问 [发布中心](http://127.0.0.1:13121/#view=drafts)。首次安装或换机用 Node 22+、Python 3 + Pillow + Tk、Edge，执行 npm ci 和 npm run doctor，学院视频需 ffmpeg 与 ffprobe。启动命令为 npm run start:class。不要在同一工作区同时启动多个服务。当前保留了此前的登录窗口，下一次正常启动会加载最新提交。
+2. 在发布中心选 Class，点“选 ZIP”，选择下载目录中的 11-回声礼堂-投稿包-101至110.zip，选 101-琴弦鹿后点“校验并预览”。也可用“选目录”选含 base、academy 的单宠文件夹或多个宠物的父目录。每个分组放 1 到 10 级的静态透明 PNG/WebP，详见 [草稿指南](references/class-drafts.md)。
+3. 本机 100 只主批次在用户 Downloads 目录下，文件名为“新风格宠物 第01批.zip”至“新风格宠物 第09批.zip”（宠物与第之间有空格）。9 包目录含 100 个不同内层 ZIP 名；不带空格的另一组另有 8 包、88 个内层 ZIP 名。数量为目录条目，跨组未去重。按包切换可逐只导入，不用解压。保留原文件和路径，不复制原图到新仓。
+4. 若要同时列出多个批次，可将这 9 个 ZIP 的本机绝对路径作为新字符串逐项追加到仓库根 class-sources.local.json 数组，保留原条目。路径用正斜杠，文件保存为 UTF-8。点“刷新目录”，用 node scripts/studio.cjs class-list 可查看条目。列表读取包名，不会自动上传或完成 100 只预检。本次未开放批量提交。
+5. 在制造机打开的 Edge 登录创作主账号，保持窗口开启，回工作台“连接账号”。首只手工点“上传并保存草稿”，回读真实作品 ID、draft、20 张映射。确认单稿后再给后两只单独授权，按 [CLI 操作步骤](references/class-drafts.md) 使用同一服务。Class 站内作者需本人确认许可及成年后送审，管理员操作由负责人确认。正式上架核对原作品号、审核版本、live 和用户端可见内容。公开展示与私有草稿分别核验。
+
+### 幻兽学院电脑接收
+
+在空闲父目录用下列任一来源单独检出，不覆盖原本地库。离线方式将第一条命令的仓库地址换成本机 CLASS-PUBLISH-01.bundle 绝对路径即可。用 git rev-parse HEAD 核对随包交接的 SHA。包内仅 Git 跟踪内容，不包含本机的 class-sources.local.json、.pet-production、登录或素材。离线启动仍需本机具备运行依赖和 npm 缓存，或者能安装依赖。
+
+~~~powershell
+git clone --single-branch -b codex/class-publish-01 https://github.com/chatgptos/huansip.git huansip-class-publish-01
+Set-Location huansip-class-publish-01
+git rev-parse HEAD
+npm ci
+npm run doctor
+npm run start:class
+~~~
+
+以下均为历史交接，旧版的“未推送”和临时授权范围以最新交接记录为准。
 
 ## 1 · 2026-12-20 基线
 
