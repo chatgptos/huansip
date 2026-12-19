@@ -35,6 +35,11 @@ if (cmd === "help") {
   console.log(`宠物生产台 / Node 22+，不安装npm依赖
 node scripts/studio.cjs serve [--workspace DIR] [--port 13120]
 node scripts/studio.cjs create --input brief.json [--workspace DIR]
+node scripts/studio.cjs class-list | class-validate --id LOCAL_ID
+node scripts/studio.cjs class-start --id LOCAL_ID --digest SHA256 [--wait]
+node scripts/studio.cjs class-status [--task TASK] | class-refresh --task TASK
+node scripts/studio.cjs class-retry | class-resume --task TASK [--wait]
+Class 命令连接同一工作台服务，需在发布中心连接账号并逐稿授权才可上传。
 node scripts/studio.cjs list | show --id ID | next [--id ID]
 node scripts/studio.cjs claim --id ID --json '{"jobId":"...","worker":"..."}'
 node scripts/studio.cjs work --worker AI_NAME [--id ID] [--kind image]
@@ -371,6 +376,12 @@ async function serve() {
 }
 (async () => {
   if (cmd === "serve") return serve();
+  if (cmd.startsWith("class-")) {
+    const { runClass } = require("./lib/class-cli.cjs");
+    return out(await runClass(home, cmd.slice(6), {
+      id, digest: opt("--digest"), task: opt("--task"), wait: args.includes("--wait"),
+    }));
+  }
   if (cmd === "demo") return out(demo());
   if (cmd === "init") return out({ workspace: home });
   if (cmd === "create") return out(store.status(store.create(input())));

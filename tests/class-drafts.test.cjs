@@ -143,3 +143,21 @@ test("Class session restricts calls to the site, reports status, never returns l
   await s.disconnect();
   await assert.rejects(s.identify(), /登录/);
 });
+
+test("CLI limited to one authorized digest after first manual success", async t => {
+  const { api, open, body, pack } = fixture(t);
+  const s = await open();
+  await assert.rejects(s.dispatch("grant", body, "cli"), /权限/);
+  await assert.rejects(s.dispatch("grant", body), /人工/);
+  await s.start(body);
+  await s.finished;
+  pack.digest = body.digest = sha("next");
+  await assert.rejects(s.start(body, "cli"), /允许 CLI/);
+  await s.grant(body);
+  await s.start({ ...body, fields: { name: "ignored" } }, "cli");
+  await s.finished;
+  assert.equal(api.creates, 2);
+  assert.equal(api.p.draft.name, body.fields.name);
+  assert.equal(s.tasks()[0].via, "cli");
+  await assert.rejects(s.start(body, "cli"), /允许 CLI/);
+});

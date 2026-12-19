@@ -12,3 +12,8 @@
 - 复用现有工作台与 Class community-client 的创建、assets、PUT、GET 契约。仅保存草稿。需要可选 playwright-core 和本机 Edge 完成本人登录。浏览器窗口关闭后需重新连接。Class 目录、独立 ZIP、内嵌 ZIP、原制造台已入库项目按需读取，目录配置不进 Git。
 - 琴弦鹿 20 张 512px，608594 字节。Edge 1366px 与 390px 均解码显示 20 张，能放大，未横向溢出。node --test tests/class-drafts.test.cjs 5 项离线测试通过，覆盖第 7 张失败、跨账号、丢失建稿与保存回执、转码重复、版本冲突。
 - 初次建稿把随机标记暂存在简介，最终保存时替换。若 Class 未返回作品号且本人列表查不到标记，停止自动建稿，保留本地回执并人工核实。单图回执丢失仅重传未确认槽，Class 按项目和服务器摘要去重。真实草稿待本人登录与点击。
+
+## 3 · CLI 与 Harness
+
+- scripts/studio.cjs 下的 class-list、class-validate、class-start、class-status、class-refresh、class-retry、class-resume 与 pet_class_draft 均调用同一回环服务。客户端不传站点、账号、票据或文件路径。首只需同账号人工成功且草稿回读 20 张。CLI 每次授权绑定作者、图片摘要、目录和文案，成功或断开即失效，最长 1 小时。
+- 本机 CLI 校验低音鲸，Harness bridge 校验鼓槌猴，各 20 张，未返回图片正文。6 项服务测试、原 7 项 npm test 通过。Harness 插件未在真实宿主加载。正式账号 CLI 传图待人工首只通过。

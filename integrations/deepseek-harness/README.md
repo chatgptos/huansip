@@ -25,3 +25,7 @@
 幻兽学院仍要求五形态和四动作，远程提交复用单用户限时授权SDK；审核通过不等于生产已发布。班级宠物园要求两套各十张独立图片、无需视频，目前只报告素材差异，不冒充已连接它的审核接口。其他产品只允许本地交接。MD5/SHA链接不是鉴权，不能替代用户授权和服务端审核。
 
 官方接口参考：[工具开发](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/tool.md)、[安全说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/SAFETY.md)。开源包不包含任何用户密钥、制作数据或模型账户。
+
+## Class 草稿
+
+pet_class_draft 仅连接相同 workspace 下运行的 huansip。action 为 list、validate、start、status、refresh、retry、resume。data 为 JSON 字符串，只接收 id、digest、task。先由本人在发布中心连接并人工完成第一份草稿，再勾选单只作品的 CLI 上传授权。不要传账号、Cookie、许可、文件路径或 URL。start 立即返回任务，status 查询本地进度，refresh 按原作品号回读 Class。宿主中断不会停止已提交给本机服务的任务，恢复前先查 status。

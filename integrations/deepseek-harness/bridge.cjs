@@ -1,5 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
-const operations=new Set(['list','activity','show','create','work','heartbeat','record','finish','upload']);
+const classCommands = ['list','validate','start','status','refresh','retry','resume'].map(a=>'class-'+a);
+const operations=new Set([...classCommands,'list','activity','show','create','work','heartbeat','record','finish','upload']);
 function object(value){
   if(typeof value!=='string'||value.length>24000)throw Error('参数须为不超过24000字符的JSON对象');
   const result=JSON.parse(value);
@@ -27,6 +28,15 @@ function createBridge(config){
     const args=[entry,operation,'--workspace',workspace];
     if(projectId){if(!/^[a-z][a-z0-9-]{2,55}$/.test(projectId))throw Error('项目ID无效');args.push('--id',projectId);}
     const input=object(data);
+    if(classCommands.includes(operation)){
+      if(projectId || file || Object.keys(input).some(k=>!['id','digest','task'].includes(k)))
+        throw Error('Class 只接收本机条目 ID、摘要和任务号');
+      for(const [key, value] of Object.entries(input)){
+        if(typeof value!=='string'||!(key==='id'?/^[a-f0-9]{24}$/:/^[a-f0-9]{64}$/).test(value))
+          throw Error('无效 Class 参数');
+        args.push('--'+key,value);
+      }
+    }
     if(operation==='upload'){
       if(typeof file!=='string'||!file||path.isAbsolute(file)||file.split(/[\\/]/).some(p=>p==='..'||p===''))throw Error('产物须使用制作目录内的相对文件名');
       const target=fs.realpathSync(path.resolve(artifactRoot,file));
@@ -37,7 +47,7 @@ function createBridge(config){
     }
     args.push('--json',JSON.stringify(input));
     return new Promise((resolve,reject)=>{
-      cp.execFile(process.execPath,args,{cwd:workspace,env,windowsHide:true,signal,timeout:30000,maxBuffer:4*1024*1024},(error,stdout,stderr)=>{
+      cp.execFile(process.execPath,args,{cwd:workspace,env,windowsHide:true,signal,timeout:operation.startsWith('class-')?70000:30000,maxBuffer:4*1024*1024},(error,stdout,stderr)=>{
         if(error)return reject(Error(signal?.aborted?'制作操作已取消':String(stderr||error.message).slice(0,1200)));
         try{resolve(JSON.parse(stdout));}catch{reject(Error('工作台返回了无效结果'));}
       });
@@ -48,7 +58,7 @@ function createBridge(config){
       generation:'使用宿主已授权的图片/视频工具；此扩展不自动扣费或生成假素材',
       publication:'上传到本地待审区；平台审核和实际开放领养是独立步骤',
       targets:{academy:{images:5,videos:4,submission:'existing-authorized-agent-sdk'},
-        classroom:{images:20,videos:0,localAuthoring:'twenty-reviewed-image-slots',export:'classroom-project-v1',submission:'use-authorized-classroom-client-separately'},
+        classroom:{images:20,videos:0,localAuthoring:'twenty-reviewed-image-slots',export:'classroom-project-v1',submission:'single-authorized-private-draft-only'},
         other:{submission:'local-export-only'}}};
   }
   return {run,status};
