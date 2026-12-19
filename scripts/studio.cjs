@@ -39,7 +39,9 @@ node scripts/studio.cjs class-list | class-validate --id LOCAL_ID
 node scripts/studio.cjs class-start --id LOCAL_ID --digest SHA256 [--wait]
 node scripts/studio.cjs class-status [--task TASK] | class-refresh --task TASK
 node scripts/studio.cjs class-retry | class-resume --task TASK [--wait]
-Class 命令连接同一工作台服务，需在发布中心连接账号并逐稿授权才可上传。
+node scripts/studio.cjs class-batchstatus [--task 批次号]
+node scripts/studio.cjs class-batchstart --task 批次号 --digest SHA256 [--wait]
+Class 命令连接同一工作台服务，需在发布中心连接账号并授权指定作品或批次才可上传。
 node scripts/studio.cjs list | show --id ID | next [--id ID]
 node scripts/studio.cjs claim --id ID --json '{"jobId":"...","worker":"..."}'
 node scripts/studio.cjs work --worker AI_NAME [--id ID] [--kind image]
@@ -335,7 +337,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", version:"0.2.0", capabilities:{autoWorker:1,upload:1,classDrafts:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", version:"0.2.0", capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",
@@ -348,7 +350,12 @@ async function serve() {
         return file(req, res, path.join(assets, targets[route]));
       fail("页面或接口不存在", 404);
     } catch (e) {
-      if (!res.headersSent) json(res, e.status || 400, { error: e.message });
+      if (!res.headersSent) {
+        const request_id=crypto.randomUUID();
+        const status=Number.isInteger(e.status) && e.status>=400 && e.status<=599 ? e.status : 400;
+        const error=e.code || e instanceof SyntaxError ? "请检查操作参数、文件权限或可用空间" : e.message;
+        json(res,status,{error, request_id});
+      }
       else res.destroy();
     }
   });

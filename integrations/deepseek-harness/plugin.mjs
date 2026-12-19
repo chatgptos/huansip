@@ -22,9 +22,9 @@ export function apply(ctx,config){
       if(!['heartbeat','record','finish'].includes(a.operation))throw Error('不支持此操作');
       return workbench.run(a.operation,a,s);
     });
-  add('pet_class_draft','查询本地 Class 宠物、校验图片和上传本人已授权的单份私有草稿。不会生成图片、代签或送审。',
-    {action:field('list、validate、start、status、refresh、retry 或 resume'),
-      data:field('JSON 对象。validate 传 id，start 传 id 和校验返回的 digest，查询或恢复传 task。禁止输入凭据。',false)},
+  add('pet_class_draft','查询本地 Class 宠物、校验图片和上传本人已授权的单份或批量私有草稿。不会生成图片、代签或送审。',
+    {action:field('list、validate、start、status、refresh、retry、resume、batchstart 或 batchstatus'),
+      data:field('JSON 对象。validate 传 id，start 传 id 和校验返回的 digest，查询或恢复传 task。批量启动传 task 和 digest，批次状态传 task。禁止输入凭据。',false)},
     (a,s)=>workbench.run('class-'+a.action,{data:a.data||'{}'},s));
   add('pet_artifact_upload','上传真实生成的本地产物，保留任务归属和待审状态。仅允许管理员指定产物目录内的文件，不能审批或自动上线。',
     {projectId:field('项目ID'),file:field('授权产物目录内的相对文件名'),data:field('JSON对象，含kind、slot、jobId、workerId、lease及真实来源。')},(a,s)=>workbench.run('upload',a,s));

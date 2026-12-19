@@ -1,0 +1,17 @@
+# S1 · 现行接口
+工作台 HTTP 契约 v1，保留旧路由。127.0.0.1 的 GET /api/health 查看 capabilities，GET /api/state 返回本机工作区与临时 CSRF。写操作只允许本站，要求 X-Studio-CSRF，CLI 另传 X-Studio-Client 为 cli。操作路径如下，未注明均 POST /api/classroom/{操作}。JSON 成功 200，错误为 error 与 request_id，400 参数、401 未登录、403 无权限、409 版本、413 大小、422 规格、429 限速。不得把凭据写入参数或日志。
+
+| 操作 | 请求及返回 | 权限及边界 |
+|---|---|---|
+| login / connect / disconnect | 空对象，打开本人窗口、返回账号与 canCreate、撤销内存授权 | 仅本机人工。保持 Class 官网窗口打开 |
+| choose / images | kind 为 directory 或 zip，或 name 与 20 个 slot、format、base64 组成的 rows | 人工选择。目录、ZIP 不复制。散图按内容摘要保存本机独立副本 |
+| list / validate | 空对象取本机条目，或 id 取 digest、fields、rows | CLI 不返回图片正文。Class v1 仅 base、academy 各 1–10，静态透明 PNG/WebP，每张 ≤512 KiB，每边 128–1024px，四角透明且像素不重复 |
+| grant / start | id、digest、fields，撤销带 revoke。CLI 启动只传 id 和 digest | 先人工核齐一稿，作者按单稿授权，限一小时，绑定来源、文案与内容 |
+| status / refresh / resume | task 为本机任务摘要，status 空对象列本机任务 | 回读原作品，按作者与内容去重。断线不无条件重建 |
+| batchcheck | ids 为 1–100 个本机条目，defaults 只补空字段。续检传 task | 人工预检，无站点写。顺序读取，进度保存在 class-batches，schema_version 1 |
+| batchstatus / batchpause | 空对象列本机批次，task 取行、状态、已读字节、digest。暂停等待当前一只 | 状态可读，暂停仅人工。单批有界，本机历史按更新时间排列 |
+| batchgrant / batchstart | task 和预检 digest，撤销带 revoke | 先有 3 个不同已回读草稿，其中 1 个人工。授权绑定作者与批次摘要，一小时单次。重启须重授权，暂停续传仍重验原图 |
+
+示例见 references/class-drafts.md。ClassSession 使用固定 Class 官网 /api 前缀，GET /auth/me、/developer/community/self 确认真实身份和创作权限。相对 /developer/community/projects，POST 建稿；GET ?page=N 按页核对丢失建稿标记；GET /{id} 读状态；POST /{id}/assets 返回转码摘要；PUT /{id} 携 revision 且 license_accepted=false。保存后回读 draft、20 张映射、文案与版本。正式提交、协议、审核在 Class 现有入口由本人及管理员进行。submission_id、review_status、live、节点和普通用户证据各自核验。节点状态无现成可核接口，禁止推定就绪。
+
+学院继续用 /api/projects 本机档案、scripts/lib/store.cjs、protocol 1 与 scripts/academy-agent.cjs。五图可本机 image-first，完整投稿要另行授权及四段动作。授权和 Class 不互通。原脚本与真实回执优先，未定义统一站点发布接口。

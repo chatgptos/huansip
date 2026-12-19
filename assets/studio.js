@@ -61,7 +61,7 @@
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await r.json();
-    if (!r.ok) throw Error(data.error || "操作失败");
+    if (!r.ok) throw Error((data.error || "操作失败") + (data.request_id ? " · 请求 " + data.request_id : ""));
     return data;
   }
   function project() {

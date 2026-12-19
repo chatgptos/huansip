@@ -1,5 +1,5 @@
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
-const classCommands = ['list','validate','start','status','refresh','retry','resume'].map(a=>'class-'+a);
+const classCommands = ['list','validate','start','status','refresh','retry','resume','batchstart','batchstatus'].map(a=>'class-'+a);
 const operations=new Set([...classCommands,'list','activity','show','create','work','heartbeat','record','finish','upload']);
 function object(value){
   if(typeof value!=='string'||value.length>24000)throw Error('参数须为不超过24000字符的JSON对象');
@@ -58,7 +58,7 @@ function createBridge(config){
       generation:'使用宿主已授权的图片/视频工具；此扩展不自动扣费或生成假素材',
       publication:'上传到本地待审区；平台审核和实际开放领养是独立步骤',
       targets:{academy:{images:5,videos:4,submission:'existing-authorized-agent-sdk'},
-        classroom:{images:20,videos:0,localAuthoring:'twenty-reviewed-image-slots',export:'classroom-project-v1',submission:'single-authorized-private-draft-only'},
+        classroom:{images:20,videos:0,localAuthoring:'twenty-reviewed-image-slots',export:'classroom-project-v1',submission:'authorized-private-drafts-only'},
         other:{submission:'local-export-only'}}};
   }
   return {run,status};

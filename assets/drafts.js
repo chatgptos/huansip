@@ -24,7 +24,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       <article class="surface">
         <div class="class-line">
           <label>本地宠物<select id="class-pet" aria-label="选择本地宠物"></select></label>
-          <button id="class-dir">选目录</button><button id="class-zip">选 ZIP</button><button id="class-reload">刷新目录</button><button id="class-check" class="primary">校验并预览</button>
+          <button id="class-dir">选目录</button><button id="class-zip">选 ZIP（可多选）</button><button id="class-reload">刷新目录</button><button id="class-check" class="primary">校验并预览</button>
         </div>
         <details id="loose-files"><summary>直接选择 20 张图片</summary>
           <p>基础图和学院装各选 10 张。文件名用 1 到 10（可带前导零），支持透明 PNG、WebP，每张最多 512 KiB。</p>
@@ -52,6 +52,28 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
           <p id="class-hint" role="status"></p>
         </div>
       </article>
+      <details class="surface" id="batch-area">
+        <summary>批量导入与上传 · 每批最多 100 只</summary>
+        <p class="muted">先选择目录或多个 ZIP，勾选作品并预检。原包有资料时优先使用，以下仅补空字段。上传前请逐项核对。</p>
+        <div class="class-line"><button id="batch-select">选前 100 只</button><button id="batch-none">清空选择</button>
+          <span id="batch-count"></span></div>
+        <div id="batch-items"></div>
+        <div class="two-col"><label>缺省署名<input id="batch-author" maxlength="40"></label>
+          <label>缺省简介<input id="batch-summary" maxlength="600" placeholder="可用 {name} 代表作品名"></label></div>
+        <label>图片来源（仅补空项）<input id="batch-source" maxlength="2000"></label>
+        <div class="class-line"><button id="batch-check" class="primary">新建批次并预检</button>
+          <label>继续本机批次<select id="batch-history"></select></label></div>
+        <p id="batch-info" role="status"></p>
+        <progress id="batch-bar" max="100" value="0"></progress>
+        <div class="class-line">
+          <button id="batch-rescan" hidden>继续预检</button>
+          <button id="batch-upload" class="primary" hidden>上传剩余草稿</button>
+          <button id="batch-grant" hidden>允许 CLI 上传此批</button>
+          <button id="batch-pause" hidden>本只完成后暂停</button>
+        </div>
+        <p class="muted">同账号先完成 3 只草稿回读，至少 1 只人工上传。每次只上传一只，不会自动送审。点作品名查看原图。</p>
+        <div id="batch-rows"></div>
+      </details>
       <div class="section-heading"><h2>上传任务</h2><button id="class-jobs">刷新任务</button></div>
       <div id="class-tasks" aria-live="polite"></div>
     </div>
@@ -65,8 +87,10 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
 
   function buttons() {
     $("#class-upload").disabled = $("#class-grant").disabled = !pack || !account?.canCreate || working;
+    for (const key of ["upload","grant"]) $("#batch-"+key).disabled = !account?.canCreate || working;
     $("#class-grant").textContent = granted ? "撤销此稿 CLI 授权" : "允许 CLI 上传此稿";
     $("#class-logout").hidden = !account && !loginTimer;
+    $("#batch-check").disabled=working || $("#batch-check").dataset.active==="true";
     select.disabled = working;
   }
   async function run(work, node) {
@@ -108,6 +132,14 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     for (const item of items)
       select.append(el("option", item.label + " · " + item.group, { value: item.id }));
     if (items.some(x => x.id === previous)) select.value = previous;
+    const entries=$("#batch-items");
+    entries.replaceChildren();
+    for (const item of items) {
+      const label=el("label"), box=el("input",null,{type:"checkbox",value:item.id});
+      label.append(box,document.createTextNode(item.label+" · "+item.group));
+      entries.append(label);
+    }
+    countSelected();
     $("#source-info").textContent = (items.length
       ? items.length + " 个本机条目 · 只读取选中的一只 · 基础与学院装各 10 张"
       : "暂无作品。请配置 class-sources.local.json 或在制作台创建 Class 作品。") + warnings.join(" / ");
@@ -119,7 +151,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       const choice = await call("choose", { kind });
       if (choice.canceled) return;
       await list();
-      select.value = choice.id;
+      if (choice.id) select.value = choice.id;
     });
   }
   let loginTimer, loginAttempt = 0;
@@ -249,6 +281,95 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     granted = result.granted;
     $("#class-hint").textContent = granted ? "已允许 CLI 用当前资料上传这一份草稿，1 小时内有效。断开连接可撤销。" : "已撤销此稿的 CLI 授权。";
   });
+  const selectedIds=()=>[...$("#batch-items").querySelectorAll("input:checked")].map(n=>n.value);
+  function countSelected() { $("#batch-count").textContent=selectedIds().length+" / 100 已选"; }
+  $("#batch-items").onchange=countSelected;
+  for(const [action,limit] of [["select",100],["none",0]]) {
+    $("#batch-"+action).onclick=()=>{
+      $("#batch-items").querySelectorAll("input").forEach((box,i)=>box.checked=i<limit);
+      countSelected();
+    };
+  }
+  let batch, batchTimer, requestNumber=0;
+  const batchLabels={pending:"待检查",checking:"检查中",ready:"预检通过",invalid:"不合格",duplicate:"重复",
+    paused:"暂停",complete:"全部已核对",partial:"部分完成",...stateLabels};
+  const history=$("#batch-history");
+  async function batchStatus(id=history.value) {
+    clearTimeout(batchTimer);
+    const seq=++requestNumber;
+    if(!id)return;
+    const result=await call("batchstatus",{task:id});
+    if(seq!==requestNumber)return;
+    batch=result;
+    const {rows,saved,active,digest}=batch, total=rows.length;
+    const rejected=rows.filter(r=>r.state==="invalid" || r.state==="duplicate").length;
+    const failed=rows.filter(r=>r.state==="failed").length;
+    const inspected=rows.filter(r=>!["pending","checking","interrupted"].includes(r.state)).length;
+    const ready=rows.some(r=>["ready","failed","interrupted"].includes(r.state));
+    const current=rows.find(r=>["checking","uploading"].includes(r.state));
+    $("#batch-info").textContent=(batch.stopping?"即将暂停":batchLabels[batch.state])+
+      " · 已检 "+inspected+"/"+total+" · 已读图片 "+(batch.bytes/1048576).toFixed(2)+" MiB · 已保存 "+saved+" · 跳过 "+rejected+" · 待重试 "+failed+
+      (current?" · "+current.name+(current.confirmed!==undefined?" "+current.confirmed+"/20":""):"")+
+      (batch.error?" · "+batch.error:"");
+    $("#batch-bar").max=total;
+    $("#batch-bar").value=digest?saved:inspected;
+    $("#batch-check").disabled=active;
+    $("#batch-check").dataset.active=String(active);
+    $("#batch-rescan").hidden=active || !!digest && !rows.some(r=>r.state==="invalid") || rows.some(r=>r.task);
+    $("#batch-pause").hidden=!active || batch.stopping;
+    $("#batch-upload").hidden=$("#batch-grant").hidden=active || !digest || !ready;
+    if(batch.error?.includes("401") && account && batch.updated>=account.since) forget("会话失效，请重新连接后继续批次");
+    $("#batch-grant").textContent=batch.granted?"撤销 CLI 批次授权":"允许 CLI 上传此批";
+    const container=$("#batch-rows");
+    const before=container.scrollTop;
+    container.replaceChildren();
+    rows.forEach((r,i)=>{
+      const line=el("div",null,{class:"batch-row"});
+      const btn=el("button",(i+1)+" · "+r.name);
+      btn.disabled=!r.digest;
+      btn.onclick=()=>run(async()=>{
+        select.value=r.id;
+        if(!select.value) throw Error("请重新选择本批次的原始目录或 ZIP");
+        await preview();
+        if(pack.digest!==r.digest){clear();throw Error("图片已变更，请重新预检");}
+        for (const [k,v] of Object.entries(r.fields)) form.elements[k].value=v;
+        $("#class-preview").scrollIntoView({block:"start"});
+      },btn);
+      line.append(btn,el("span",[batchLabels[r.state],r.fields?.author_name,r.fields?.summary,r.fields?.source_note,
+        r.projectId,r.error].filter(Boolean).join(" · ")));
+      container.append(line);
+    });
+    container.scrollTop=before;
+    if(active && $("#batch-area").open && !root.hidden)
+      batchTimer=setTimeout(()=>batchStatus(id).catch(e=>message(e.message,true)),1400);
+  }
+  async function batches(preferred) {
+    const {items}=await call("batchstatus");
+    history.replaceChildren(...items.map(b=>el("option",new Date(b.updated).toLocaleString()+" · "+b.id.slice(0,8),{value:b.id})));
+    if(preferred)history.value=preferred;
+    await batchStatus();
+  }
+  $("#batch-area").ontoggle=()=>{
+    if($("#batch-area").open) batches().catch(e=>message(e.message,true));
+    else clearTimeout(batchTimer);
+  };
+  history.onchange=()=>run(()=>batchStatus());
+  click("#batch-check",async()=>{
+    const b=await call("batchcheck",{ids:selectedIds(),defaults:{author_name:$("#batch-author").value,
+      summary:$("#batch-summary").value,source_note:$("#batch-source").value}});
+    await batches(b.id);
+  });
+  for(const [name,action] of [["pause","batchpause"],["rescan","batchcheck"],["grant","batchgrant"],["upload","batchstart"]]){
+    click("#batch-"+name,async()=>{
+      const {id,digest,granted,rows}=batch;
+      const count=rows.filter(r=>["ready","failed","interrupted"].includes(r.state)).length;
+      if((name==="upload" || (name==="grant" && !granted)) &&
+        !confirm(account.account+" · "+(name==="grant"?"允许 CLI 在 1 小时内启动一次":"开始上传")+
+          "，最多 "+count+" 只，按已核对的作者和图片保存 Class 私有草稿？"))return;
+      await call(action,{task:id,digest,revoke:granted});
+      await batchStatus(id);
+    });
+  }
   function academy() {
     const panel = $("#academy-projects");
     panel.replaceChildren();
@@ -277,19 +398,23 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     clearTimeout(polling);
     const rows = await call("status");
     const panel = $("#class-tasks");
+    if ($("#batch-area").open && batch && !batch.active && batch.granted) await batchStatus();
     if (account && rows.some(t => t.error?.includes("HTTP 401") && Date.parse(t.updatedAt) >= account.since)) forget("会话失效，重新登录后从断点继续。");
     panel.replaceChildren();
     if (!rows.length) panel.append(el("p", "尚无上传任务", { class: "muted" }));
     for (const t of rows) {
       const card = el("article", null, { class: "surface" });
       const line = el("div", null, { class: "class-line" });
-      line.append(el("strong", t.name + " · " + (t.via === "cli" ? "CLI" : "人工")),
+      line.append(el("strong", t.name + " · " + ({cli:"CLI","batch-ui":"人工批次","batch-cli":"CLI 批次"}[t.via] || "人工")),
         el("span", stateLabels[t.state] + " · " + t.confirmed + "/20" + (t.current ? " · " + t.current : "")));
       card.append(line, el("progress", null, { max: 20, value: t.confirmed }));
       if (t.projectId) card.append(el("div", "Class 作品 ID  " + t.projectId));
       if (t.remote) card.append(el("div", "最近回读 · " + (review[t.remote.status] || t.remote.status) +
         " · 修订 " + t.remote.revision + (t.remote.mapped ? " · 20 张映射一致" : " · 尚未核齐") +
         " · " + new Date(t.remote.checkedAt).toLocaleString()));
+      if (t.remote) card.append(el("div", "送审 " + (t.remote.submissionId || "未取得回执") +
+        " · 上线 " + (t.remote.live === true ? "站点已标记" : t.remote.live === false ? "未上线" : "待确认") +
+        " · 节点待运维核验 · 普通用户试用待核验"));
       if (t.error) card.append(el("p", t.error, { class: "draft-error" }));
       function action(text, method) {
         const btn = el("button", text);
@@ -314,7 +439,8 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     $("#academy-area").hidden = isClass;
     clearTimeout(polling);
     if (!isClass) return academy();
-    if (!initialized || !pack) { await list(); initialized = true; }
+    if (!initialized) { await list(); initialized = true; }
+    if ($("#batch-area").open) await batches(history.value);
     await tasks();
   }
   return { show };

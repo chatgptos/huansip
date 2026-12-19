@@ -75,15 +75,14 @@ class ClassSource {
     if (!["zip", "directory"].includes(kind)) throw Error("请选择 ZIP 或目录");
     const { selected } = await probe({ action: "choose", kind });
     if (!selected) return { canceled: true };
-    const root = fs.realpathSync(selected);
-    if (root === path.parse(root).root || (kind === "zip" && !root.toLowerCase().endsWith(".zip")))
-      throw Error("请选择具体投稿包或宠物目录");
-    const candidates = await probe({ action: "list", path: root });
-    if (!candidates.length) throw Error("未识别到 Class 目录或素材包");
+    const roots = [...new Set([selected].flat().map(p => fs.realpathSync(p)))];
+    if (!roots.length || roots.length > 100 || roots.some(root => root === path.parse(root).root ||
+        (kind === "zip" && !root.toLowerCase().endsWith(".zip"))))
+      throw Error("请选择具体目录或至多 100 个投稿包");
     const temp = this.selection + ".part";
-    fs.writeFileSync(temp, JSON.stringify({ path: root }), { mode: 0o600 });
+    fs.writeFileSync(temp, JSON.stringify({ paths: roots }), { mode: 0o600 });
     fs.renameSync(temp, this.selection);
-    return { id: sha(JSON.stringify([candidates[0].path, candidates[0].inner])).slice(0, 24) };
+    return { group: path.basename(roots[0]) };
   }
 
   async list() {
@@ -91,8 +90,10 @@ class ClassSource {
     const roots = [this.projects];
     if (fs.existsSync(this.imports)) roots.unshift(this.imports);
     try {
-      if (fs.existsSync(this.selection))
-        roots.unshift(JSON.parse(fs.readFileSync(this.selection, "utf8")).path);
+      if (fs.existsSync(this.selection)) {
+        const selected = JSON.parse(fs.readFileSync(this.selection, "utf8"));
+        roots.unshift(...(selected.paths ?? [selected.path]));
+      }
       const custom = this.roots ?? (fs.existsSync(this.config)
         ? JSON.parse(fs.readFileSync(this.config, "utf8").replace(/^\uFEFF/, "")) : []);
       if (!Array.isArray(custom) || !custom.every(p => typeof p === "string" && path.isAbsolute(p))) throw Error();

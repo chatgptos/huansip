@@ -31,3 +31,17 @@ body:has(#draft-panel:not([hidden])) #notice:empty{display:none}
 #loose-files{margin:14px 0;font-size:14px}
 #loose-files summary{color:#7042ac;cursor:pointer;font-weight:600}
 #loose-files input{max-width:100%;min-width:0}#loose-files label{min-width:0}
+
+#batch-area summary{font-size:16px;color:#604498;cursor:pointer;font-weight:700}
+#batch-area .class-line,#batch-area .two-col{margin:12px 0}
+#batch-items,#batch-rows{max-height:290px;overflow:auto}
+#batch-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px}
+#batch-items label,.batch-row{display:flex;align-items:center;flex-direction:row;gap:8px;overflow-wrap:anywhere;font-size:13px}
+#batch-items input{width:16px;height:16px;flex-shrink:0;accent-color:var(--primary)}
+.batch-row{flex-wrap:wrap;padding:6px;border-bottom:1px solid var(--line)}
+.batch-row span{flex:1 1 210px}#batch-bar{width:100%;accent-color:var(--primary)}
+#batch-area [hidden]{display:none!important}
+
+#draft-panel :is(select,summary):focus-visible{outline:3px solid #cbb4e6;outline-offset:3px}
+#batch-area .class-line label,#batch-area .two-col>*{min-width:0}
+#class-tasks article,#batch-info,#class-hint{overflow-wrap:anywhere}

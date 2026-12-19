@@ -55,6 +55,7 @@ class ClassDrafts {
     this.dir = path.join(home, "class-drafts");
     this.busy = false;
     this.grants = new Map();
+    this.batch = new (require("./class-batch.cjs").ClassBatch)(home, this, fieldsFor);
   }
 
   file(id) {
@@ -103,6 +104,7 @@ class ClassDrafts {
 
   forget() {
     this.owner = null;
+    this.batch.permit = null;
     this.grants.clear();
   }
 
@@ -113,7 +115,10 @@ class ClassDrafts {
 
   async connect() {
     const identity = await this.identity();
-    if (this.owner !== identity.owner || !identity.canCreate) this.grants.clear();
+    if (this.owner !== identity.owner || !identity.canCreate) {
+      this.grants.clear();
+      this.batch.permit = null;
+    }
     this.owner = identity.owner;
     const { owner, ...display } = identity;
     return display;
@@ -121,7 +126,7 @@ class ClassDrafts {
 
   async author(write = true) {
     const expected = this.owner;
-    if (!expected) throw Error("请先在工作台连接 Class 账号");
+    if (!expected) throw Object.assign(Error("请先在工作台连接 Class 账号"), {status:401});
     const account = await this.identity();
     if (account.owner !== expected || this.owner !== expected) {
       this.forget();
@@ -129,7 +134,7 @@ class ClassDrafts {
     }
     if (write && !account.canCreate) {
       this.grants.clear();
-      throw Error("该账号暂无开发协作创作权限");
+      throw Object.assign(Error("该账号暂无开发协作创作权限"), {status:403});
     }
     return account.owner;
   }
@@ -177,7 +182,7 @@ class ClassDrafts {
     return () => { this.busy = false; this.active = null; fs.unlinkSync(lock); };
   }
 
-  async start(body, via = "ui") {
+  async start(body, via = "ui", expectedOwner) {
     const unlock = this.lock();
     let running = false;
     try {
@@ -185,6 +190,7 @@ class ClassDrafts {
       const pack = await this.source.validate(prior?.source || body.id);
       if (pack.digest !== (prior?.digest || body.digest)) throw Error("素材已变化，请重新校验，不能覆盖原稿");
       const owner = await this.author(), id = this.key(owner, pack.digest);
+      if (expectedOwner && expectedOwner !== owner) throw Error("请使用原 Class 作者账号");
       if (prior && (prior.id !== id || prior.owner !== owner)) throw Error("请使用原 Class 作者账号");
       const grant = this.grants.get(id);
       if (via === "cli" && (!grant || grant.source !== pack.id || grant.until < Date.now()))
@@ -197,10 +203,12 @@ class ClassDrafts {
       const task = old || { id, target: "classroom", source: pack.id, digest: pack.digest,
         owner, via, fields, received: {}, marker: "huansip-" + randomUUID() };
       this.active = id;
+      task.httpStatus = null;
       task.error = null;
       this.write(task, "checking");
       this.finished = this.transfer(task, pack).catch(error => {
         if (error.status === 401) this.forget();
+        task.httpStatus = error.status || null;
         task.error = error.message;
         this.write(task, "failed");
       }).finally(unlock);
@@ -300,6 +308,8 @@ class ClassDrafts {
   }
 
   async dispatch(action, body, channel = "ui") {
+    if (action.startsWith("batch")) return this.batch.dispatch(action, body, channel);
+    if ((this.batch.running || this.batch.pending) && !["status", "validate"].includes(action)) throw Error("请先暂停当前批次并等待本只完成");
     if (action === "list") return this.source.list();
     if (action === "validate") return this.validate(body, channel === "ui");
     if (action === "status") return body.task ? this.status(body.task) : this.tasks();
