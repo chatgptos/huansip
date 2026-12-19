@@ -1,10 +1,19 @@
-window.classDraftPanel = function ({ api, el, message }) {
+window.classDraftPanel = function ({ api, el, message, projects, openProject }) {
   const root = document.querySelector("#draft-panel");
   const $ = (selector) => root.querySelector(selector);
   const call = (action, data = {}) => api("/api/classroom/" + action, data);
   root.innerHTML = `
     <div class="section-heading"><div><h1>发布中心</h1><p>选择本机作品，核对素材和投稿账号。</p></div>
-      <label>目标平台<select id="publish-platform"><option value="classroom">Class · 班级宠物园</option></select></label></div>
+      <label>目标平台<select id="publish-platform"><option value="classroom">Class · 班级宠物园</option><option value="academy">幻兽学院</option></select></label></div>
+    <section id="academy-area" hidden>
+      <article class="surface">
+        <div class="class-line"><h2>幻兽学院 · 五个形态与四段动作</h2>
+          <button id="academy-create" class="primary">新建学院作品</button></div>
+        <p>在制作档案中逐项审核，九项通过后收入本机作品库，再导出学院素材包。</p>
+        <div class="muted">站点投稿沿用学院 PetAgent 授权和独立审核。远程作品号以学院回执为准，当前页面只显示本机档案。</div>
+      </article>
+      <div id="academy-projects"></div>
+    </section>
     <div id="class-area">
       <article class="surface class-line">
         <div><strong id="class-identity">尚未连接 Class</strong>
@@ -163,6 +172,30 @@ window.classDraftPanel = function ({ api, el, message }) {
     granted = result.granted;
     $("#class-hint").textContent = granted ? "已允许 CLI 用当前资料上传这一份草稿，1 小时内有效。断开连接可撤销。" : "已撤销此稿的 CLI 授权。";
   });
+  function academy() {
+    const panel = $("#academy-projects");
+    panel.replaceChildren();
+    for (const p of projects().filter(p => !p.target || p.target === "academy")) {
+      const card = el("article", null, { class: "surface" });
+      const row = el("div", null, { class: "class-line" });
+      const open = el("button", "查看制作与审核");
+      open.onclick = () => openProject(p.id);
+      row.append(el("strong", p.name + " · 已审核 " + p.progress.completedSlots + "/9"), open);
+      if (p.status === "published") {
+        const download = el("button", "导出学院素材包", { class: "primary" });
+        download.onclick = () => run(async () => {
+          const result = await api("/api/projects/" + p.id + "/export", {});
+          message("学院素材包已导出到 " + result.path);
+        }, download);
+        row.append(download);
+      }
+      card.append(row, el("p", "本机项目 " + p.id + (p.published ? " · 本机版本 " + p.published.version : " · 制作中")));
+      panel.append(card);
+    }
+    if (!panel.childElementCount) panel.append(el("p", "当前工作区还没有学院作品。", { class: "empty" }));
+  }
+  $("#academy-create").onclick = () => document.querySelector("#create").click();
+  $("#publish-platform").onchange = () => run(show);
   async function tasks() {
     clearTimeout(polling);
     const rows = await call("status");
@@ -192,13 +225,19 @@ window.classDraftPanel = function ({ api, el, message }) {
       if (t.projectId && ["failed", "interrupted", "saved"].includes(t.state)) action("回读状态", "refresh");
       panel.append(card);
     }
-    if (!root.hidden) polling = setTimeout(() => {
-      if (!root.hidden) tasks().catch(e => message(e.message, true));
+    if (!root.hidden && !$("#class-area").hidden) polling = setTimeout(() => {
+      if (!root.hidden && !$("#class-area").hidden) tasks().catch(e => message(e.message, true));
     }, rows.some(t => !["saved", "failed", "interrupted"].includes(t.state)) ? 900 : 6000);
   }
   click("#class-jobs", tasks);
-  return { show: async () => {
-    if (!initialized) { await list(); initialized = true; }
+  async function show() {
+    const isClass = $("#publish-platform").value === "classroom";
+    $("#class-area").hidden = !isClass;
+    $("#academy-area").hidden = isClass;
+    clearTimeout(polling);
+    if (!isClass) return academy();
+    if (!initialized || !pack) { await list(); initialized = true; }
     await tasks();
-  } };
+  }
+  return { show };
 };

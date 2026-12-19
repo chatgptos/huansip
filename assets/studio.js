@@ -130,7 +130,7 @@
   function art(p) {
     return current(p, "image", p.target === 'classroom' ? 'base-10' : 'adult') || p.assets.find((a) => a.kind === "image");
   }
-  const drafts = window.classDraftPanel({ api, el, message });
+  const drafts = window.classDraftPanel({ api, el, message, projects: () => state.projects, openProject });
   function render() {
     const p = project();
     const publishing = !p && filter === "drafts";
@@ -189,13 +189,13 @@
         "AI可领取任务",
         state.projects.reduce((n, p) => n + p.jobs.filter((j) => j.ready).length, 0),
       ],
-      ["已上架伙伴", state.projects.filter((p) => p.status === "published").length],
+      ["本机入库伙伴", state.projects.filter((p) => p.status === "published").length],
     ]) {
       const box = el("article");
       box.append(el("small", label), el("strong", value));
       sum.append(box);
     }
-    $("#list-title").textContent = filter === "published" ? "已上架的伙伴" : "正在制作的伙伴";
+    $("#list-title").textContent = filter === "published" ? "本机入库的伙伴" : "正在制作的伙伴";
     const grid = $("#projects");
     grid.replaceChildren();
     for (const p of rows) {
@@ -203,7 +203,7 @@
         a = art(p),
         picture = el("div", null, { class: "project-art" });
       picture.append(
-        el("img", null, { src: a ? src(p, a) : "/logo.png", alt: p.name, loading: "lazy" }),
+        el("img", null, { src: a ? src(p, a) : "/logo.svg", alt: p.name, loading: "lazy" }),
         badge(p.status === "published" ? "本地已上架" : "制作中"),
       );
       const info = el("div", null, { class: "project-info" }),
@@ -242,7 +242,7 @@
   }
   function renderDetail(p) {
     $("#project-name").textContent = p.name + (p.edition ? " · " + p.edition : "");
-    $("#project-description").textContent = p.id + " · 10个积分等级 / 5个独立形态";
+    $("#project-description").textContent = p.id + (p.target === "classroom" ? " · Class / 十级成长与十级学院装" : " · 幻兽学院 / 五形态四动作");
     $("#project-status").textContent = p.status === "published" ? "本地已上架" : "制作中";
     const tabs = $("#tabs");
     tabs.replaceChildren();
@@ -296,7 +296,7 @@
       el("p", p.identity),
       el(
         "p",
-        "形态图至少 " +
+        p.target === "classroom" ? "基础与学院装分别需要 10 张透明图，每张不超过 512 KiB。" : "形态图至少 " +
           p.quality.minImageWidth +
           "px；视频原生至少 " +
           p.quality.minVideoWidth +
@@ -314,7 +314,7 @@
     const actions = el("div", null, { class: "card-actions" });
     actions.append(
       button(
-        p.status === "published" ? "发布新的本地版本" : "审核完成并上架",
+        p.status === "published" ? "发布新的本地版本" : "审核完成并本机入库",
         () => mutate(p, "publish", {}),
         "primary",
       ),
@@ -611,6 +611,7 @@
   };
   $("#create").onclick = () => {
     $("#create-form").reset();
+    if (filter === "drafts") targetInput.value = $("#publish-platform").value;
     targetInput.onchange();
     $("#new-project").showModal();
   };

@@ -17,3 +17,8 @@
 
 - scripts/studio.cjs 下的 class-list、class-validate、class-start、class-status、class-refresh、class-retry、class-resume 与 pet_class_draft 均调用同一回环服务。客户端不传站点、账号、票据或文件路径。首只需同账号人工成功且草稿回读 20 张。CLI 每次授权绑定作者、图片摘要、目录和文案，成功或断开即失效，最长 1 小时。
 - 本机 CLI 校验低音鲸，Harness bridge 校验鼓槌猴，各 20 张，未返回图片正文。6 项服务测试、原 7 项 npm test 通过。Harness 插件未在真实宿主加载。正式账号 CLI 传图待人工首只通过。
+
+## 4 · 双平台
+
+- 发布中心可切换幻兽学院和 Class。学院入口打开原工作流，沿用五形态四动作、审核、入库、导出及 academy-agent.cjs 的独立凭据和站点回执。没有给学院增加新站点调用，不把本地版本标作站点 ID。
+- node tests/class-browser.cjs 在隔离工作区用 Edge 创建学院九项档案，确认 Class 列表不混入学院项目。用本机回声礼堂包中琴弦鹿、低音鲸、鼓槌猴共 60 张图片，联通 UI、CLI 断点和 Harness bridge。测试子进程替换了 Class HTTP 应答，站点写入 0。测试不计入真实 3–5 只门槛。
