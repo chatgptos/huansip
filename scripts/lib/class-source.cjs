@@ -27,7 +27,9 @@ class ClassSource {
     this.projects = path.join(home, "projects");
     this.imports = path.join(home, "class-imports");
     this.roots = roots;
-    this.config = path.join(__dirname, "../../class-sources.local.json");
+    const sibling=path.join(path.dirname(home),"class-sources.local.json");
+    this.config = path.basename(home)===".pet-production" && fs.existsSync(sibling) ?
+      sibling : path.join(__dirname, "../../class-sources.local.json");
     this.selection = path.join(home, "class-sources.local.json");
     this.items = new Map();
   }

@@ -1,6 +1,6 @@
 {
   "name": "huansip",
-  "version": "0.1.0",
+  "version": "0.5.0-rc.1",
   "private": true,
   "description": "Local pet authoring workbench with AI task leases and reviewed media exports",
   "license": "MIT",
@@ -15,6 +15,7 @@
     "start": "node scripts/studio.cjs serve",
     "doctor": "node scripts/studio.cjs doctor",
     "test": "node integrations/deepseek-harness/verify.cjs && node --test tests/class-drafts.test.cjs tests/class-session.test.cjs tests/image-first.test.cjs tests/class-batch.test.cjs",
+    "test:s1": "node tests/s1-browser.cjs",
     "test:class-browser": "node tests/class-browser.cjs",
     "start:class": "node scripts/studio.cjs serve --port 13121"
   },

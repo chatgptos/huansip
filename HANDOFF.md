@@ -1,5 +1,8 @@
 # CLASS-PUBLISH-01 · 交接给幻兽学院 Codex
 
+## S1 · P3-02 双击启动
+承接批次提交 a466c10898ea7c236e0d1980fe95142e4a2e2fa6。双击启动生产台.cmd，仍用 13121。相同构建与工作区才复用；旧进程保留并提示。发行包与历史工作区分开，workbench.local.json 可指向旧 .pet-production，CLI、Harness 和 UI 指向同一工作区。见 [指引](README.md) 与 [两条简短 Prompt](references/class-drafts.md)。运维文档分支 codex/p3-s1-img-handoff 的 a56da707921da2fd61803e670be44556a91d7dd6 已推送，未变更服务。
+
 ## S1 · P3-05 / P3-06 批次检查点
 继续入口 [STAGE_STATUS](docs/p3/STAGE_STATUS.md)。离线 Edge 四组样例 80 图通过，截图留在本机 .private/s1-check。真实 13121 会话保留，已启动进程仍为单稿版。新版本须在没有进行中上传后重启。 同一发布中心选择目录或多个 ZIP，勾选最多 100 个，先本机预检。批次按人、素材、文案和摘要授权，单路、逐张断点、重启重新授权。人工与 CLI 仅开草稿。账号核验通过，未确认真实作品。禁止据离线结果放行站点或改动 IMG。
 

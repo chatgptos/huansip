@@ -133,6 +133,16 @@
   const drafts = window.classDraftPanel({ api, el, message, projects: () => state.projects, openProject });
   function render() {
     const p = project();
+    if (state.doctor.build) {
+      const b=state.doctor.build, badge=$(".local-badge");
+      badge.textContent="仅本机 · "+b.version;
+      badge.title=b.commit || "开发工作区";
+      const footer=$(".side-footer");
+      if(footer && b.commit) {
+        footer.textContent="S1 候选版 · "+b.commit;
+        footer.style.overflowWrap="anywhere";
+      }
+    }
     const publishing = !p && filter === "drafts";
     $("#draft-panel").hidden = !publishing;
     $(".worker-area").hidden = publishing;

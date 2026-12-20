@@ -2,7 +2,7 @@
 
 ## 人工上传
 
-1. 在本分支安装 Node 22+、Python 3、Pillow、Edge。选目录功能需要 Tk。首次运行 `npm ci`，再运行 `npm run start:class`。工作台仅监听 127.0.0.1。端口冲突时可用 `node scripts/studio.cjs serve --port 0`，使用输出网址。
+1. 准备 Node 22+、Python 3.10+、Pillow、Edge。选目录和 ZIP 需要 Tk。发行包解压后双击启动生产台.cmd。源码开发者先运行 `npm ci`，再执行 `npm run start:class`。工作台仅监听 127.0.0.1。
 2. 在“发布中心”选择 Class。用“选目录”选择单只宠物或包含多个宠物的一级目录，也可以用“选 ZIP”选择单包或包含独立投稿 ZIP 的批次。选择批次只列出条目。每次只校验或上传当前选中项。
 3. 点“校验并预览”，核对两排各十级图、署名、简介与来源。点击单图看大图。素材须为静态透明 PNG/WebP，每边 128–1024 像素，每图最多 512 KiB，二十张不能重复。站点仍会检查安全、格式、配额与转码结果。
 4. 点“打开 Class 登录”，在独立 Edge 窗口完成本人登录和网站要求的验证。保留窗口，回工作台点“连接账号”。确认账号有创作权限。工作台不接收密码。关闭窗口或结束进程会结束本次连接。
@@ -45,3 +45,27 @@ class-status 省略任务号列出历史任务。class-refresh 用于任务停�
 
 ### 人工选择图片
 发布中心 → Class → 直接选择 20 张图片。作品名必填。分别选基础、学院装两组，各 1.png 到 10.png 或同名 WebP。保存后本地可复用，原文件不改。ZIP、目录只读原路径。点击「上传并保存草稿」才写入本人 Class 账号。确认作品号、草稿、20 张映射后，可单独给下一只授权 CLI。无需模型、生成账号或密钥。
+
+## S1 · 批次与简短提示词
+
+双击启动生产台.cmd，发布中心 → Class，选 ZIP（可多选）或目录。勾选至多 100 只，补齐缺省资料后预检。首只人工，第二批两只中至少一只用 CLI，第三批七只。每个正式发布批次需单独运维放行。同账号三个已回读作品后可使用批量草稿。暂停等待当前一只结束。重启后选原批次重新授权。图片不可静默替换。
+
+**已有图片时可复制给 AI**
+
+> 请使用 huansip 的 SKILL.md。只处理本人选定的 Class 作品，先 class-list、class-validate，核对 20 个槽与摘要。已有图片不生成、不收费。缺图、授权或网络异常停下并报告。仅经我在发布中心授权后存私有草稿，返回作品号、映射与回读状态，禁止代签、送审及上线。
+
+**制作新作品时可复制给 AI**
+
+> 为指定原创宠物建立制作档案，先确认平台。按 next 的依赖和提示词保持同一形象，学院五图四动作，Class 基础与学院装各十图。优先用已有产物，生成前单独报价并获准。真实原图上传到本机审核，不自行通过审核。
+
+在发行目录运行。Harness 的 pet_class_draft 使用同名动作去掉 class- 前缀，data 传 JSON 字符串，只给 id、task 或 digest。缺权限不得换接口。
+~~~text
+node scripts/studio.cjs class-list
+node scripts/studio.cjs class-validate --id 条目ID
+node scripts/studio.cjs class-start --id 条目ID --digest 摘要 --wait
+node scripts/studio.cjs class-status
+node scripts/studio.cjs class-resume --task 任务ID --wait
+node scripts/studio.cjs class-batchstatus
+node scripts/studio.cjs class-batchstatus --task 批次ID
+node scripts/studio.cjs class-batchstart --task 批次ID --digest 预检摘要 --wait
+~~~

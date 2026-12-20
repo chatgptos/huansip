@@ -2,30 +2,37 @@
 
 让 AI 在本地领取制作任务、保存提示词、上传真实图片和视频，让人能查看进度、原图和审核结果。
 
-原有本地制作功能可以直接运行。Class 远程草稿需要 Python 3、Pillow、Edge 和可选依赖 playwright-core。上传已有图片不调用模型。
+S1 双平台候选版。Windows 解压到一个新目录，双击 **启动生产台.cmd**。服务只监听 [127.0.0.1:13121](http://127.0.0.1:13121/)。本机需 Node.js 22+、Python 3.10+ 与 Pillow、Tk、Edge。候选包内附锁定版本的 playwright-core。学院视频需要 FFmpeg 和 FFprobe。导入、预检、上传、重试均不调用模型。
 
 ## CLASS-PUBLISH-01 · 在当前分支使用发布中心
 
-在本地扩展分支运行 `npm ci` 和 `npm run start:class`，打开 [发布中心](http://127.0.0.1:13121/#view=drafts)。已有工作台在运行时，直接使用启动时显示的网址。请保留 .pet-production 下的上传记录。详细操作和恢复方法见 [Class 草稿指南](references/class-drafts.md) 和 [交接](HANDOFF.md)。下方 GitHub 命令只适用于原公开版，当前扩展未推送。
+打开 [发布中心](http://127.0.0.1:13121/#view=drafts)，选择 Class，在弹出的官方窗口登录。可选原目录、多个 ZIP 或直接选图。先校验，再存私有草稿。上传完成应有作品号和 20 张映射回读。真实送审、上线和节点验收分别进行。见 [Class 草稿及 AI 指南](references/class-drafts.md)。
+
+### 更新与回退
+
+1. 等当前上传完成或暂停，保留旧版与目录，备份工作区元数据、class-drafts、class-batches 和本机配置。不要把 100 只素材复制进程序包。退出旧服务后再启动新版。
+2. 新安装默认使用当前目录的 .pet-production。要沿用旧目录，在新程序目录创建 workbench.local.json，内容如 `{"workspace":"D:/code/huansip-class-publish-01/.pet-production"}`。改成这台机器上有 studio.json 的原目录。也可设置 PET_STUDIO_HOME。旧目录旁的 class-sources.local.json 仍可用。两台机器各自保存，勿互传。
+3. 核对 release.json 的完整提交号和外部 SHA256SUMS。启动后核对左栏提交、原作品、任务和图片。回退时先退出新服务，再启动保留的旧版。不要覆盖工作区、恢复过期回执或二次建稿。Class 登录不持久化。
 
 ## 快速运行
 
 准备 Node.js 22 以上；检查图片和视频还需要 FFmpeg/ffprobe。
 
 ```sh
-git clone https://github.com/chatgptos/huansip.git
+git clone --single-branch -b codex/huansip-p3-workbench https://github.com/chatgptos/huansip.git
 cd huansip
+npm ci --ignore-scripts --include=optional
 npm run doctor
-npm start
+npm run start:class
 ```
 
-打开 <http://127.0.0.1:13120>。作品默认保存在当前目录的 `.pet-production/`，已加入 Git 忽略规则。更新代码不会删除作品；请另行备份这个目录。
+源码运行使用 <http://127.0.0.1:13121>。保留兼容入口 npm start（13120），同一工作区只起一个服务。
 
 不使用 npm 也可直接运行：
 
 ```sh
 node scripts/studio.cjs doctor
-node scripts/studio.cjs serve --workspace .pet-production --port 13120
+node scripts/studio.cjs serve --workspace .pet-production --port 13121
 ```
 
 端口被占用时改用 `--port 0`，程序会返回实际地址；不要为启动本工具停止其他服务。界面只监听本机，不是可以直接开放公网的多用户服务。
@@ -77,7 +84,7 @@ npm test
 
 检查会在临时目录创建独立任务，核对真实任务、原lease续接、日志、媒体拒绝、越界/链接拒绝和取消操作；不调用模型、不访问运营数据库、不发布作品。
 
-更新：先保留 `.pet-production/`，停止本工具后执行 `git pull --ff-only`，再 `npm start`。AI或上传仍在工作时不要删除目录或切换代码。作品、平台回执和密钥配置属于需要备份的数据，不是缓存。
+使用电脑只更新已核对的发行包。开发者在统一分支维护源码，上传仍在工作时不要删除目录或切换代码。工作区、原图、平台回执和本机配置保留在本机，勿放入发行包。
 
 ## 许可与范围
 

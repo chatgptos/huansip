@@ -16,14 +16,8 @@ const args = process.argv.slice(2),
         : args[i + 1];
   },
   skill = path.resolve(__dirname, ".."),
-  repo = path.resolve(skill, "../.."),
-  home = path.resolve(
-    opt("--workspace") ||
-      process.env.PET_STUDIO_HOME ||
-      (fs.existsSync(path.join(repo, "learn-fun-local/package.json"))
-        ? path.join(repo, "learn-fun-local/.private/pet-production-studio")
-        : path.join(process.cwd(), ".pet-production")),
-  ),
+  {homeOf,python,build} = require("./lib/runtime.cjs"),
+  home = homeOf(opt("--workspace")),
   out = (x) => console.log(JSON.stringify(x, null, 2));
 const input = () =>
   opt("--json")
@@ -58,6 +52,7 @@ node scripts/studio.cjs doctor | account --provider superdesign [--open]
   process.exit(0);
 }
 function doctor() {
+  process.env.PET_STUDIO_PYTHON ||= python();
   let ffprobe = false;
   let pillow = false;
   try { require('node:child_process').execFileSync(process.env.PET_STUDIO_PYTHON||'python',['-c','from PIL import Image'],{windowsHide:true,stdio:'ignore',timeout:5000});pillow=true;} catch {}
@@ -67,6 +62,7 @@ function doctor() {
   } catch {}
   return {
     node: process.version,
+    build,
     workspace: home,
     ffprobe,
     imageProbe: pillow ? 'Pillow real image decode' : (ffprobe ? 'ffprobe' : 'unavailable'),
@@ -337,7 +333,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", version:"0.2.0", capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:"0.2.0", capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",
