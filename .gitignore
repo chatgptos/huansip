@@ -14,3 +14,4 @@ audit/
 data/
 exports/
 *.part
+S1-Class-*.json

@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BRANCH = "codex/huansip-p3-workbench"
 ENTRY = "启动生产台.cmd"
 ALLOWED = {
-    "LICENSE", "README.md", "SKILL.md", ENTRY, "package.json", "package-lock.json",
+    "LICENSE", "README.md", "SKILL.md", ENTRY, "S1-Class.cmd", "package.json", "package-lock.json",
     "docs/p3/CONTRACTS.md",
     "assets/studio.js", "assets/studio.css", "assets/studio.html", "assets/drafts.js",
     "assets/drafts.css", "assets/logo.svg",
@@ -60,7 +60,7 @@ def gather(commit, dependency):
                 continue
             check(item.isfile(), "Source symlink refused")
             content=tar.extractfile(item).read()
-            if name==ENTRY:
+            if name.endswith(".cmd"):
                 content=content.replace(b"\r\n",b"\n").replace(b"\n",b"\r\n")
             files[name]=content
     check(ALLOWED.issubset(files) and {"scripts/studio.cjs","scripts/launch.cjs","scripts/lib/runtime.cjs",

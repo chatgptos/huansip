@@ -87,8 +87,9 @@ class ClassSource {
     return { group: path.basename(roots[0]) };
   }
 
-  async list() {
-    const items = new Map(), warnings = [];
+  async list({only} = {}) {
+    if (only) return this.catalog([only], new Set([only]), []);
+    const warnings = [];
     const chosen = new Set();
     const roots = [this.projects];
     if (fs.existsSync(this.imports)) roots.unshift(this.imports);
@@ -105,6 +106,11 @@ class ClassSource {
       if (!Array.isArray(custom) || !custom.every(p => typeof p === "string" && path.isAbsolute(p))) throw Error();
       roots.push(...custom);
     } catch { warnings.push("请检查 class-sources.local.json 配置"); }
+    return this.catalog(roots,chosen,warnings);
+  }
+
+  async catalog(roots,chosen,warnings) {
+    const items = new Map();
     const sources=[];
     for (const dir of new Set(roots.filter(p => typeof p === "string" && p))) {
       try { sources.push({ dir, root:fs.realpathSync(dir) }); }
@@ -143,4 +149,5 @@ class ClassSource {
     return pack;
   }
 }
-module.exports = { ClassSource, sha };
+const pickDirectory = async () => (await probe({action:"choose",kind:"directory"})).selected;
+module.exports = { ClassSource, sha, pickDirectory };

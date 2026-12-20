@@ -30,6 +30,7 @@ if (cmd === "help") {
 node scripts/studio.cjs serve [--workspace DIR] [--port 13120]
 node scripts/studio.cjs create --input brief.json [--workspace DIR]
 node scripts/studio.cjs class-list | class-validate --id LOCAL_ID
+node scripts/studio.cjs class-pilot --source DIR [--out NEW.json]  (选宠排重和回执核对，无上传)
 node scripts/studio.cjs class-start --id LOCAL_ID --digest SHA256 [--wait]
 node scripts/studio.cjs class-status [--task TASK] | class-refresh --task TASK
 node scripts/studio.cjs class-retry | class-resume --task TASK [--wait]
@@ -104,6 +105,16 @@ if (cmd === "account") {
     note: "这里只打开官方入口，未假报已注册/已授权；AI按references/providers.md检测CLI真实状态。",
   });
   process.exit(0);
+}
+// Do not initialize or change a workspace for the read-only S1 check.
+if (cmd === "class-pilot") {
+  require("./lib/class-pilot.cjs").main(home,opt("--source"),opt("--out"),args.includes("--pick"))
+    .catch(e=>{
+      console.error(e.code==="EEXIST" ? "结果已存在，请指定新的文件名" :
+        e.code ? "请核对目录、文件名及读写权限" : e.message);
+      process.exitCode=1;
+    });
+  return;
 }
 const store = new Studio(home),
   workers = new (require("./lib/workers.cjs").Workers)(store),
