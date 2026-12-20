@@ -2,6 +2,15 @@
 
 ## 继续阶段 · S1 IN_PROGRESS · P3-02、P3-05、P3-06
 
+### 素材电脑 · 仅筛选，等待结果
+
+接续基线 4e30773，沿用 [0.5.0-rc.2 发行包](https://raw.githubusercontent.com/chatgptos/huansip/c561edbf7cd9a8bbb64777d98e8868561561dbe9/releases/s1/huansip-0.5.0-rc.2-5efd5cfe79d1.zip)。学院电脑没有指向素材电脑的远程工作区或映射盘。异机 100 只尚未扫描，第一批未选定，新增上架 0/10。不要重复扫描学院电脑的十套旧作。
+
+1. 在素材电脑将 ZIP 解压到新的可写目录，已有相同包直接使用。核对 [SHA256SUMS](releases/s1/SHA256SUMS) 和 release.json 中的源码提交 5efd5cfe79d1f1f13acac82c538feb8127446299。筛选需要 Node.js 22+、Python 3.10+、Pillow、Tk 与 Class 公开目录网络访问，无需登录、启动服务或配置模型。
+2. 如有本机旧回执，按 [工作区说明](README.md#更新与回退) 指向该机含 studio.json 的原工作区，避免把“未读取旧任务”误判为未投稿。双击 **S1-Class.cmd**，选择直接包含每只宠物子目录或 ZIP 的父目录。不要选整盘、图片子目录或另一台机器的路径。双套装按 base 与 academy 各 1–10 级，每级对应一张静态 PNG 或 WebP，每张不超过 512 KiB，宽高分别在 128–1024 px，四角透明，画面非空且不重复。如两种格式并存，先记异常，本轮不改原文件。
+3. 在程序目录取新生成的 **S1-Class-时间.json**。核对 uploads 为 0、publicTotal 为数字，按实际子目录与 ZIP 数核对覆盖范围，sources 含重复来源，distinct 仅计通过校验的不同套装。未识别的目录可能不在结果中。若有漏项或 invalid，请一并注明缺失的作品名或序号。公开目录不可用时不选宠。只回传结果文件及必要的异常说明，不传工作区、账号、原图或整库。
+4. 收到 JSON 后按内容摘要、历史回执与公开 ID 核实已发布、未发布候选、疑似重复及素材不完整，导出 CSV。candidate 只表示暂未命中，review-name 只表示待排查，saved 须区分私稿和已公开。先核对 proposed 第一组的一只，确认前不上传、不送审、不切 IMG。分批顺序仍为 1 → 2 → 7。
+
 ### 2026-12-20 · S1 现场停点
 
 发行提交 [c561edb](https://raw.githubusercontent.com/chatgptos/huansip/c561edbf7cd9a8bbb64777d98e8868561561dbe9/releases/s1/huansip-0.5.0-rc.2-5efd5cfe79d1.zip) 已推送并以完整提交重新下载，3,478,631 B 逐字节一致。本机交付目录为下载目录下的 huansip-S1-5efd5cfe79d1。S1-现场验收-20261220.zip 内含十只旧作号与图片链接、独立新稿表和节点核对记录。另一台先选原图目录做排重，别搬运素材。无需重查登录、Git 历史或重做既有上传程序。
