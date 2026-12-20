@@ -1,5 +1,8 @@
 # S1.b · 给 Class 与 IMG 授权运维
-最新记录见 [集群交接 f50e975](https://github.com/chatgptos/server-cluster-operations/blob/f50e97522af24ae3c54c6c552e1f72b09eec7c13/operations/P3-S1-CLASS-IMG.md)。现场 196 只读核对，140、163 现行 IMG 脚本同摘要，47 HTTPS 可读但 SSH 超时。rev 74 两次取样一致，存量哈希 60/60 通过。现行 304 后仍读覆盖层元数据，140 外层条件请求重复传清单。增量候选仅在隔离目录测试通过，需完整节点版本、现场基线、阈值和回滚确认。禁止据此切换。下方为早期记录。
+
+**HOLD · [等 196 回复草稿 #1](https://github.com/chatgptos/server-cluster-operations/pull/1)**。以 1482369 为基础，当前[运维交接](https://github.com/chatgptos/server-cluster-operations/blob/2f3064d7ce21b8dce0c2506a6da17c44ed04d41a/operations/P3-S1-CLASS-IMG.md)及[实测日志](https://github.com/chatgptos/server-cluster-operations/blob/2f3064d7ce21b8dce0c2506a6da17c44ed04d41a/verification/P3-S1-CHANGELOG.md)已提交。生产未切换。MySQL 维护结束与运维单独同意缺一不可。先核实 47 入口、140 外层 ETag、单向触发链、挂载与单节点回退。确认前保持现有运行版本，禁止反向回灌、旧全量脚本和清理。Class 的私稿、审核、节点和普通用户验收各自留证。
+
+此前 [集群交接 f50e975](https://github.com/chatgptos/server-cluster-operations/blob/f50e97522af24ae3c54c6c552e1f72b09eec7c13/operations/P3-S1-CLASS-IMG.md) 记录了 196 只读核对，140、163 IMG 脚本同摘要，47 HTTPS 可读但 SSH 超时。rev 74 两次取样一致，存量哈希 60/60 通过。现行 304 后仍读覆盖层元数据，140 外层条件请求重复传清单。下方为早期记录。
 
 2026-12-20 后续记录见集群文档分支 codex/p3-s1-img-handoff 的 a0e8442。已确认历史追加脚本限定 777 个新增文件、会遍历完整清单。尚无证据说明现网运行了同一版本。内存模型断点只补缺项和重放零写入，不能代替现网程序实测。
 当前状态 **BLOCKED**。2026-12-20 核对集群 GitHub 默认分支 bf008fac999f5af7cef2387ba5b410812bf07635，入口为 12 月 12 日 R35，不能据此更改当前拓扑。本机未读取生产配置，196 重复同步根因待确认。请返回脱敏的版本、结论与证据位置，不发密钥或真实用户数据。
