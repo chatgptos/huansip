@@ -2,6 +2,8 @@
 
 ## 继续阶段 · S1 IN_PROGRESS · P3-02、P3-05、P3-06
 
+Git 交付 `79c0e6d146038c7b7ccc4952555616c2cec6370a` 的远端 ZIP 已重下载并核对。运维交接为 server-cluster-operations 的 codex/p3-s1-img-handoff，提交 a0e84429dcfc91bd04d443f7d9c1b023451d4a59，见 operations/P3-S1-CLASS-IMG.md 及 verification/P3-S1-CHANGELOG.md。归档中的固定 777 项守卫不适合直接执行本次试点。不要把内存模拟结果登记为生产验收。
+
 两端统一使用 [0.5.0-rc.1 Windows 包](releases/s1/huansip-0.5.0-rc.1-a16343d244f2.zip) 和 [SHA256SUMS](releases/s1/SHA256SUMS)。源码 `a16343d244f2d6d97c2a21bb7696d00b4e7847c9`。ZIP SHA256 为 `3631c7a8f603f81676926758d2c7a5d78b24d87c1f4bf2845890b0e826759df9`。交付提交附 ZIP 和文档，包内指向源码提交。解压到新目录，参照 [更新与回退](README.md#更新与回退) 指向本机已有作品目录，再双击启动生产台.cmd。不要将一台机器的配置、登录或素材搬到另一台。
 
 本机已校验两种归档和解压版 171 份文件摘要。Edge 1366/390 实测样例人工保存、CLI 中断续传、Harness、预检和批次、ZIP 切换及旧服务提示。登录连接 200，有创作权限。保留旧 13121 的本人会话。第一项待办是核对首份真实人工草稿的作品号、20 张映射及版本。另一台验证 ZIP 哈希与启动后就地预检 100 只。真实 CLI 投稿亦待回读。
