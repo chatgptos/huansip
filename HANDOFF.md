@@ -4,6 +4,8 @@
 
 ### 2026-12-20 · S1 现场停点
 
+发行提交 [c561edb](https://raw.githubusercontent.com/chatgptos/huansip/c561edbf7cd9a8bbb64777d98e8868561561dbe9/releases/s1/huansip-0.5.0-rc.2-5efd5cfe79d1.zip) 已推送并以完整提交重新下载，3,478,631 B 逐字节一致。本机交付目录为下载目录下的 huansip-S1-5efd5cfe79d1。S1-现场验收-20261220.zip 内含十只旧作号与图片链接、独立新稿表和节点核对记录。另一台先选原图目录做排重，别搬运素材。无需重查登录、Git 历史或重做既有上传程序。
+
 两台电脑统一候选为 [0.5.0-rc.2 ZIP](releases/s1/huansip-0.5.0-rc.2-5efd5cfe79d1.zip)，源码 `5efd5cfe79d1f1f13acac82c538feb8127446299`，ZIP SHA-256 `a9fb64831b654018ca2d99fb275dc1923d601661457eb6b3cc84184a7f0750e3`。本机解压核 173 项摘要，独立 Edge 1366/390 原工作台与 CLI 中断、Harness、批次通过，接口写入只在隔离环境模拟。解压版选宠命令实取公开 67 项，目录与 ZIP 20 项合并为十套，同名 10，原任务与待传新图均 0。另一台启动和真实上传待验。[安装与回退](releases/s1/README.md) · [集群现场记录](https://github.com/chatgptos/server-cluster-operations/blob/14823698ec07f4c495de6ba4a2a850d0ce107c96/verification/P3-S1-CHANGELOG.md)。
 
 **新建草稿 0/10，新增上架 0/10**。原 13121 单稿会话在检查时 Class 返回 200、有创作权限，本机无作者任务。不要终止原进程或用其他账号替它投稿。未取得学院当前有效投稿授权证据。现有十个目录与十个 ZIP 共十套、200 张不同原图。十套皆命中公开历史作品，首尾槽位逐只核对后暂停重复投稿。原学院五形态或十图来源不足二十独立图，不拼套。不要计入本轮。十套记录保存在本机私有验收清单中。
