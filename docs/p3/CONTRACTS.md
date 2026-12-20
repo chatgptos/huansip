@@ -1,4 +1,5 @@
 # S1 · 现行接口
+list 的每一项含 id、label、group。另有可选的 kind（directory、zip、images）和 chosen（本次所选来源中的内容）。仅用于显示与定位，不代表作者授权。Class 作品选择不会自动触发上传。
 工作台 HTTP 契约 v1，保留旧路由。127.0.0.1 的 GET /api/health 查看 capabilities，GET /api/state 返回本机工作区与临时 CSRF。写操作只允许本站，要求 X-Studio-CSRF，CLI 另传 X-Studio-Client 为 cli。操作路径如下，未注明均 POST /api/classroom/{操作}。JSON 成功 200，错误为 error 与 request_id，400 参数、401 未登录、403 无权限、409 版本、413 大小、422 规格、429 限速。不得把凭据写入参数或日志。
 
 | 操作 | 请求及返回 | 权限及边界 |

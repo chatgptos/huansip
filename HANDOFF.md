@@ -1,5 +1,8 @@
 # CLASS-PUBLISH-01 · 交接给幻兽学院 Codex
 
+## S1 · P3-05、P3-06 切换来源
+在 1dbb2b5 发行验证中发现同名 ZIP 与目录难以区分。现已显示来源类型，切换投稿包后优先选中新来源，无法识别时清空预览，同一项目与路径重叠只列一次。一次多选最多 100 个来源共用一个目录探测进程。已通过隔离 Edge 选择切换、20 图散图导入、ZIP 与异常输入以及 12 个自动测试。原 13121 登录仍保留，无真实草稿回执。发行请取下方版本记录之外最新的 releases/s1 目录。
+
 ## S1 · P3-06 统一发行候选
 启动器已推送 aa097ee195fef3921ac116fa987d08847e241618。用 Python 3.10+ 运行 `python scripts/build-release.py --out .private/新的输出目录`。从 Git 提交和 npm 缓存中的锁定依赖离线生成 ZIP、tar.gz 和 SHA256SUMS。也可传 --playwright-tgz 指定相同依赖包。禁止覆盖旧目录。解压后设置 S1_RELEASE_DIR 为含 release.json 的目录，运行 `node tests/s1-browser.cjs 本机示例目录 私有截图目录` 在独立工作区验证 UI、CLI、Harness 和老服务模式。当前 13121 若正在上传请保留原服务，完成后再换版。
 

@@ -89,29 +89,47 @@ class ClassSource {
 
   async list() {
     const items = new Map(), warnings = [];
+    const chosen = new Set();
     const roots = [this.projects];
     if (fs.existsSync(this.imports)) roots.unshift(this.imports);
     try {
       if (fs.existsSync(this.selection)) {
         const selected = JSON.parse(fs.readFileSync(this.selection, "utf8"));
-        roots.unshift(...(selected.paths ?? [selected.path]));
+        const paths = selected.paths ?? [selected.path];
+        if (!Array.isArray(paths) || paths.some(p => typeof p !== "string" || !path.isAbsolute(p))) throw Error();
+        paths.forEach(p => chosen.add(p));
+        roots.unshift(...paths);
       }
       const custom = this.roots ?? (fs.existsSync(this.config)
         ? JSON.parse(fs.readFileSync(this.config, "utf8").replace(/^\uFEFF/, "")) : []);
       if (!Array.isArray(custom) || !custom.every(p => typeof p === "string" && path.isAbsolute(p))) throw Error();
       roots.push(...custom);
     } catch { warnings.push("请检查 class-sources.local.json 配置"); }
+    const sources=[];
     for (const dir of new Set(roots.filter(p => typeof p === "string" && p))) {
-      try {
-        const root = fs.realpathSync(dir);
-        for (const row of await probe({ action: "list", path: root })) {
-          const id = sha(JSON.stringify([row.path, row.inner])).slice(0, 24);
-          items.set(id, { ...row, id, group: dir === this.imports ? "选图导入" : path.basename(root) });
+      try { sources.push({ dir, root:fs.realpathSync(dir) }); }
+      catch { warnings.push(path.basename(dir) + " 读取失败"); }
+    }
+    for (let i=0; i<sources.length; i+=100) {
+      const chunk=sources.slice(i,i+100);
+      const groups=await probe({action:"catalogs",paths:chunk.map(s=>s.root)});
+      for (const [j,{dir,root}] of chunk.entries()) {
+        const rows=groups[j];
+        if (!rows || (!rows.length && chosen.has(dir))) {
+          warnings.push(path.basename(dir) + " 未识别到投稿包");
+          continue;
         }
-      } catch (e) { warnings.push(path.basename(dir) + " 读取失败"); }
+        for (const row of rows) {
+          const id = sha(JSON.stringify([row.path, row.inner])).slice(0, 24);
+          // Keep an explicit pick ahead of overlapping configured libraries.
+          if (items.has(id)) continue;
+          const kind=dir===this.imports ? "images" : /\.zip$/i.test(row.path) ? "zip" : "directory";
+          items.set(id, { ...row, id, kind, chosen:chosen.has(dir), group: dir === this.imports ? "选图导入" : path.basename(root) });
+        }
+      }
     }
     this.items = items;
-    return { items: [...items.values()].map(({ id, label, group }) => ({ id, label, group })), warnings };
+    return { items: [...items.values()].map(({ id, label, group, kind, chosen }) => ({ id, label, group, kind, chosen })), warnings };
   }
 
   async validate(id) {

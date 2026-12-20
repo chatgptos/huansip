@@ -164,6 +164,18 @@ def read_pack(source, label, prefix=""):
 
 
 def run(request):
+    if request["action"] == "catalogs":
+        # Read up to one chooser batch in one process. Keep path checks identical
+        # to the original per-folder listing, and isolate inaccessible inputs.
+        paths = request["paths"]
+        check(isinstance(paths, list) and 1 <= len(paths) <= 100, "请选择至多 100 个来源")
+        groups = []
+        for location in paths:
+            try:
+                groups.append(run({"action": "list", "path": location}))
+            except (ValueError, OSError, RuntimeError, zipfile.BadZipFile):
+                groups.append(None)
+        return groups
     if request["action"] == "choose":
         from tkinter import Tk, filedialog
         window = Tk()

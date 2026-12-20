@@ -34,6 +34,28 @@ async function main() {
     await p.waitForSelector("#class-pet option",{state:"attached"});
     assert.equal(await p.isVisible("#batch-area"),true);
     assert.equal(await p.isVisible("#single-service"),false);
+    const entries=cli("class-list").items;
+    const labels=await p.locator("#class-pet option").allTextContents();
+    for (const [index,item] of entries.entries()) {
+      assert(item.chosen);
+      assert(labels[index].includes(item.kind==="zip"?" · ZIP · ":" · 目录 · "));
+    }
+    const chosenZip=entries.find(e=>e.kind==="zip" && fs.existsSync(path.join(source,e.label+".zip")));
+    if(chosenZip) {
+      // Mimic the native chooser result without an interactive desktop prompt.
+      const chosenFile=path.join(home,"class-sources.local.json");
+      await p.selectOption("#class-pet",entries.find(e=>e.id!==chosenZip.id).id);
+      await p.route(url+"/api/classroom/choose",r=>{
+        fs.writeFileSync(chosenFile,JSON.stringify({paths:[path.join(source,chosenZip.label+".zip"),source]}));
+        return r.fulfill({json:{group:"picked"}});
+      });
+      await p.click("#class-zip");
+      await p.waitForFunction(id=>document.querySelector("#class-pet").value===id,chosenZip.id);
+      assert.equal(await p.locator("#class-pet option").count(),entries.length);
+      fs.writeFileSync(chosenFile,JSON.stringify({paths:[source]}));
+      await p.click("#class-reload");
+      await p.waitForFunction(()=>!document.querySelector("#class-pet").disabled);
+    }
     if(process.env.S1_RELEASE_DIR) assert.equal(await p.locator(".local-badge").getAttribute("title"),health.build.commit);
     const items=[...new Map(cli("class-list").items.map(row=>[row.label,row])).values()].slice(0,4);
     assert.equal(items.length,4);

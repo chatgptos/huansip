@@ -125,19 +125,22 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     $("#class-hint").textContent = "";
     buttons();
   }
-  async function list() {
+  async function list(afterPick = false) {
     const previous = select.value;
     clear();
     const { items, warnings } = await call("list");
     select.replaceChildren();
+    const title = item => [item.label, {zip:"ZIP",directory:"目录"}[item.kind], item.group].filter(Boolean).join(" · ");
     for (const item of items)
-      select.append(el("option", item.label + " · " + item.group, { value: item.id }));
-    if (items.some(x => x.id === previous)) select.value = previous;
+      select.append(el("option", title(item), { value: item.id }));
+    if (afterPick && items.some(x => typeof x.chosen === "boolean")) {
+      select.value = items.find(x => x.chosen)?.id || "";
+    } else if (!afterPick && items.some(x => x.id === previous)) select.value = previous;
     const entries=$("#batch-items");
     entries.replaceChildren();
     for (const item of items) {
       const label=el("label"), box=el("input",null,{type:"checkbox",value:item.id});
-      label.append(box,document.createTextNode(item.label+" · "+item.group));
+      label.append(box,document.createTextNode(title(item)));
       entries.append(label);
     }
     countSelected();
@@ -151,7 +154,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     click(selector, async () => {
       const choice = await call("choose", { kind });
       if (choice.canceled) return;
-      await list();
+      await list(true);
       if (choice.id) select.value = choice.id;
     });
   }
