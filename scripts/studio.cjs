@@ -333,7 +333,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:"0.2.0", capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",

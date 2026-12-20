@@ -1,19 +1,27 @@
 // Offline, with four user-selected sample packs. Screenshots never enter the release.
-const {chromium}=require("playwright-core");
+const fs=require("node:fs"),path=require("node:path"),os=require("node:os"),assert=require("node:assert/strict");
+const root=path.resolve(process.env.S1_RELEASE_DIR || path.join(__dirname,".."));
+const {chromium}=require(path.join(root,"node_modules/playwright-core"));
 const {fork,execFileSync}=require("node:child_process");
 const {once}=require("node:events");
-const {createBridge}=require("../integrations/deepseek-harness/bridge.cjs");
-const fs=require("node:fs"),path=require("node:path"),os=require("node:os"),assert=require("node:assert/strict");
+const {createBridge}=require(path.join(root,"integrations/deepseek-harness/bridge.cjs"));
 async function main() {
   const source=fs.realpathSync(process.argv[2]), pictures=path.resolve(process.argv[3]);
   fs.mkdirSync(pictures,{recursive:true});
   const home=fs.mkdtempSync(path.join(os.tmpdir(),"huansip-s1-"));
-  const entry=path.resolve(__dirname,"../scripts/studio.cjs");
+  const entry=path.join(root,"scripts/studio.cjs");
   const cli=(...args)=>JSON.parse(execFileSync(process.execPath,[entry,...args,"--workspace",home],{windowsHide:true,encoding:"utf8"}));
   const child=fork(entry,["serve","--port","0","--workspace",home],{silent:true,windowsHide:true,execArgv:["--require",require.resolve("./class-offline.cjs")]});
   let browser;
   try {
     const [{url}]=await once(child,"message",{signal:AbortSignal.timeout(25000)});
+    const health=await (await fetch(url+"/api/health")).json();
+    assert.equal(health.capabilities.classBatches,1);
+    assert.equal(health.version,require(path.join(root,"package.json")).version);
+    if(process.env.S1_RELEASE_DIR) {
+      assert.match(health.build.commit,/^[a-f0-9]{40}$/);
+      assert.equal(health.build.commit,require(path.join(root,"release.json")).commit);
+    }
     fs.writeFileSync(path.join(home,"class-sources.local.json"),JSON.stringify({paths:[source]}));
     browser=await chromium.launch({channel:"msedge",headless:true});
     const p=await browser.newPage({viewport:{width:1366,height:768}});
@@ -24,6 +32,9 @@ async function main() {
     await p.route("**/*",r=>r.request().url().startsWith(url+"/")?r.continue():r.abort());
     await p.goto(url+"/#view=drafts");
     await p.waitForSelector("#class-pet option",{state:"attached"});
+    assert.equal(await p.isVisible("#batch-area"),true);
+    assert.equal(await p.isVisible("#single-service"),false);
+    if(process.env.S1_RELEASE_DIR) assert.equal(await p.locator(".local-badge").getAttribute("title"),health.build.commit);
     const items=[...new Map(cli("class-list").items.map(row=>[row.label,row])).values()].slice(0,4);
     assert.equal(items.length,4);
     const snap=async name=>{
@@ -82,6 +93,12 @@ async function main() {
     await p.setViewportSize({width:1366,height:768});
     await p.click("#class-jobs");
     await snap("03-result-1366");
+    await p.route(url+"/api/health",r=>r.fulfill({json:{capabilities:{classDrafts:1}}}));
+    await p.reload();
+    await p.waitForSelector("#single-service:visible");
+    assert.equal(await p.isVisible("#batch-area"),false);
+    assert.equal(await p.locator("#class-zip").innerText(),"选 ZIP");
+    await snap("04-compat-1366");
     assert.deepEqual(errors,[]);
     console.log("OFFLINE Edge 1366/390, 4x20, UI, CLI restart, Harness, batch grant & readback passed");
   } finally {

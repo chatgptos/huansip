@@ -1,2 +1,4 @@
 docs/p3/P3_MASTER.md -text
+releases/s1/*.zip binary
+releases/s1/SHA256SUMS text eol=lf
 启动生产台.cmd text eol=crlf

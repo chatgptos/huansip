@@ -75,7 +75,7 @@ class ClassSource {
 
   async choose(kind) {
     if (!["zip", "directory"].includes(kind)) throw Error("请选择 ZIP 或目录");
-    const { selected } = await probe({ action: "choose", kind });
+    const { selected } = await probe({ action: "choose", kind, multiple: kind === "zip" });
     if (!selected) return { canceled: true };
     const roots = [...new Set([selected].flat().map(p => fs.realpathSync(p)))];
     if (!roots.length || roots.length > 100 || roots.some(root => root === path.parse(root).root ||

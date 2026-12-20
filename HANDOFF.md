@@ -1,5 +1,8 @@
 # CLASS-PUBLISH-01 · 交接给幻兽学院 Codex
 
+## S1 · P3-06 统一发行候选
+启动器已推送 aa097ee195fef3921ac116fa987d08847e241618。用 Python 3.10+ 运行 `python scripts/build-release.py --out .private/新的输出目录`。从 Git 提交和 npm 缓存中的锁定依赖离线生成 ZIP、tar.gz 和 SHA256SUMS。也可传 --playwright-tgz 指定相同依赖包。禁止覆盖旧目录。解压后设置 S1_RELEASE_DIR 为含 release.json 的目录，运行 `node tests/s1-browser.cjs 本机示例目录 私有截图目录` 在独立工作区验证 UI、CLI、Harness 和老服务模式。当前 13121 若正在上传请保留原服务，完成后再换版。
+
 ## S1 · P3-02 双击启动
 承接批次提交 a466c10898ea7c236e0d1980fe95142e4a2e2fa6。双击启动生产台.cmd，仍用 13121。相同构建与工作区才复用；旧进程保留并提示。发行包与历史工作区分开，workbench.local.json 可指向旧 .pet-production，CLI、Harness 和 UI 指向同一工作区。见 [指引](README.md) 与 [两条简短 Prompt](references/class-drafts.md)。运维文档分支 codex/p3-s1-img-handoff 的 a56da707921da2fd61803e670be44556a91d7dd6 已推送，未变更服务。
 

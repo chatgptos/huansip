@@ -1,6 +1,8 @@
 // Preload only in the isolated test child. No official site, login, model or backend access.
-const { ClassSession } = require("../scripts/lib/class-session.cjs");
-const { sha } = require("../scripts/lib/class-source.cjs");
+const path = require("node:path");
+const root = path.resolve(process.env.S1_RELEASE_DIR || path.join(__dirname,".."));
+const { ClassSession } = require(path.join(root,"scripts/lib/class-session.cjs"));
+const { sha } = require(path.join(root,"scripts/lib/class-source.cjs"));
 const assert = require("node:assert/strict");
 const projects = new Map();
 const base = "/developer/community/projects";

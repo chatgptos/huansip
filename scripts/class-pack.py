@@ -171,8 +171,8 @@ def run(request):
         try:
             window.attributes("-topmost", True)
             if request.get("kind") == "zip":
-                value = filedialog.askopenfilenames(parent=window, title="选择 Class 投稿 ZIP",
-                                                   filetypes=[("Class 投稿包", "*.zip")])
+                choose = filedialog.askopenfilenames if request.get("multiple") else filedialog.askopenfilename
+                value = choose(parent=window, title="选择 Class 投稿 ZIP", filetypes=[("Class 投稿包", "*.zip")])
             else:
                 value = filedialog.askdirectory(parent=window, title="选择 Class 宠物目录或作品库", mustexist=True)
             return {"selected": value or None}

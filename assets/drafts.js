@@ -52,7 +52,8 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
           <p id="class-hint" role="status"></p>
         </div>
       </article>
-      <details class="surface" id="batch-area">
+      <p id="single-service" class="muted" role="status" hidden>当前服务支持单只上传。请先完成本次上传，退出旧服务后双击新版启动批量导入。</p>
+      <details class="surface" id="batch-area" hidden>
         <summary>批量导入与上传 · 每批最多 100 只</summary>
         <p class="muted">先选择目录或多个 ZIP，勾选作品并预检。原包有资料时优先使用，以下仅补空字段。上传前请逐项核对。</p>
         <div class="class-line"><button id="batch-select">选前 100 只</button><button id="batch-none">清空选择</button>
@@ -439,7 +440,16 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     $("#academy-area").hidden = isClass;
     clearTimeout(polling);
     if (!isClass) return academy();
-    if (!initialized) { await list(); initialized = true; }
+    if (!initialized) {
+      // A running single-draft server may still serve the updated assets from disk.
+      const health = await api("/api/health");
+      const batchesAvailable = health.capabilities?.classBatches === 1;
+      $("#batch-area").hidden = !batchesAvailable;
+      $("#single-service").hidden = batchesAvailable;
+      $("#class-zip").textContent = batchesAvailable ? "选 ZIP（可多选）" : "选 ZIP";
+      await list();
+      initialized = true;
+    }
     if ($("#batch-area").open) await batches(history.value);
     await tasks();
   }
