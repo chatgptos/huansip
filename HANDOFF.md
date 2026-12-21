@@ -2,6 +2,12 @@
 
 ## 继续阶段 · S1 IN_PROGRESS · P3-02、P3-05、P3-06
 
+### 学院 · 21968bf 后接续
+
+原命令增加无凭据 `probe` 和独立 `draft`，共用原上传、进度和断点。见[投稿说明](references/agent-submission.md)。正式域名 ai.guogunag.com。原域 301 为站点规则，196 的 052/rc.134 运行快照缺少 pet-production 处理器，通用 GET 返回 405。普通账号登录或 Class 连接不能代替学院 PetAgent。当前只在隔离 052 候选上通过九项上传、丢回执恢复、显式协议确认、送审、管理员预览及撤权。20 项自动化及 Harness 7 组通过，未生成素材。
+
+青竹狸的历史游戏 ID 为 `jade-tanuki-r1-studio`。本机源文件与 265 批次九项一致，九项在线派生文件也已逐一比对。不得重复开放第二个领养入口。保留原稿、待查真实投稿 ID。Class 进度仍以 21968bf 的原任务为准。MySQL 统一已完成，IMG 生产由 196 CLI 单独执行，本机不触发同步。
+
 已接收素材机进度 `8e09f6b`。学院端不重复上传。运维分支已从 1482369 前进到 [2f3064d，等待 196 回复](https://github.com/chatgptos/server-cluster-operations/pull/1)。未切生产，旧记录中的版本仅表示当时的现场。两机仍共用 rc.2。
 
 ### 2026-12-21 · 素材电脑已连接作者，首只建稿 HTTP 422
