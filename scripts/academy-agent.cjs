@@ -53,54 +53,93 @@ function reviewedBundle(bundle){
  const slots=['egg','baby','juvenile','adult','ultimate','feeding','petting','bathing','evolution'];const assets=slots.map(slot=>{const a=m.assets.find(a=>a.slot===slot);if(!a||a.review?.state!=='approved')throw Error('Missing locally reviewed slot '+slot);const file=path.resolve(root,a.file);if(!file.startsWith(root+path.sep)||fs.lstatSync(file).isSymbolicLink()||!fs.realpathSync(file).startsWith(root+path.sep)||sha(fs.readFileSync(file))!==a.sha256)throw Error('Invalid artifact '+slot);return {...a,file};});
  return {m,slots,assets,manifestBytes};
 }
-async function submit({config,draftOnly=false,bundle,receipt,log=()=>{}}){
+// This compatibility entry point only writes a private draft. The owner command
+// requests review separately after an authenticated read-back of the same ID.
+async function submit({config,draftOnly=true,bundle,receipt,log=()=>{}}){
+ if(draftOnly!==true)throw Error('请先保存私人草稿，送审须本人另行确认');
+ const {runDraft,saveJSON}=require('./lib/publish-task.cjs');
  const api=client(config),{m,slots,assets,manifestBytes}=reviewedBundle(bundle);
- if(config.reviewedHash && sha(manifestBytes)!==config.reviewedHash)throw Error('作品已改变，请重新核对');
+ const digest=sha(manifestBytes);
+ if(config.reviewedHash && digest!==config.reviewedHash)throw Error('作品已改变，请重新核对');
  const caps=await api.ready();
  if(assets.some(a=>fs.statSync(a.file).size>Math.min(caps.maxFileBytes,32*1024*1024)))throw Error('作品超过学院单文件上限');
-
- let state;if(fs.existsSync(receipt)){if(fs.lstatSync(receipt).isSymbolicLink())throw Error('Receipt cannot be a symlink');state=JSON.parse(fs.readFileSync(receipt));if(state.origin!==api.origin||state.manifestSha256!==sha(manifestBytes))throw Error('Receipt belongs to another origin or export');}else{state={origin:api.origin,manifestSha256:sha(manifestBytes),requestId:crypto.randomUUID(),projectId:null};fs.writeFileSync(receipt,JSON.stringify(state,null,2)+'\n',{flag:'wx',mode:0o600});}
- const save=()=>{const temp=receipt+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(temp,JSON.stringify(state,null,2)+'\n',{flag:'wx',mode:0o600});fs.renameSync(temp,receipt);};
- if(!state.projectId){const p=await api.call('agent/create',{requestId:state.requestId,name:m.pet.name,identity:m.identity,series:m.pet.series});state.projectId=p.id;save();}
- let project=await api.call('agent/status',{id:state.projectId});
- function record(value){
-  if(value?.id!==state.projectId)throw Error('学院返回的作品号与当前回执不一致');
+ let state;
+ if(fs.existsSync(receipt)){
+  if(!fs.lstatSync(receipt).isFile())throw Error('Receipt cannot be a symlink');
+  state=JSON.parse(fs.readFileSync(receipt));
+  if(state.origin!==api.origin||state.manifestSha256!==digest||!state.requestId)
+   throw Error('Receipt belongs to another origin or export');
+ }else{
+  state={origin:api.origin,manifestSha256:digest,requestId:config.requestId||crypto.randomUUID(),projectId:null};
+  fs.writeFileSync(receipt,JSON.stringify(state),{flag:'wx',mode:0o600,flush:true});
+ }
+ let project;
+ async function readBack(){
+  const value=await api.call('agent/status',{id:state.projectId});
+  if(!value?.id||value.id!==state.projectId||value.name!==m.pet.name)
+   throw Error('学院返回的作品与当前回执不一致');
+  if(!['draft','pending','approved'].includes(value.state))
+   throw Error('作品不在可写草稿状态，请核实原作及审核记录');
   state.lastState=value.state;
   state.revision=value.revision;
   state.confirmed=assets.filter(a=>value.assets?.[a.slot]?.sha256===a.sha256).map(a=>a.slot);
-  save();
+  project=value;
  }
- record(project);
- if(['pending','approved'].includes(project.state))return {id:project.id,state:project.state,adoptable:project.adoptable===true,resumed:true};
- for(const a of assets){if(project.assets[a.slot]?.sha256===a.sha256){log('Already uploaded: '+a.slot);continue;}if(project.assets[a.slot])throw Error('Remote slot has different bytes; request review/rework, do not overwrite');
-  await api.call('agent/progress',{id:state.projectId,message:'准备上传已生成素材：'+a.slot});let ticket=await api.call('agent/reserve',{id:state.projectId,slot:a.slot}),previous;
-  for(let n=0;n<200;n++){ticket=await api.call('agent/ticket',{ticketId:ticket.ticketId});if(ticket.state==='ready')break;if(ticket.state!=='waiting')throw Error('Original upload in progress; query status before retrying');if(ticket.position!==previous){log('Waiting for upload slot: '+ticket.position);previous=ticket.position;}await new Promise(r=>setTimeout(r,Math.max(3000,ticket.pollAfterMs||0)));}
-  if(ticket.state!=='ready')throw Error('Upload queue wait ended; resume with the same receipt');await api.upload(ticket.ticketId,a.file,config.source||a.source||'Reviewed local export '+m.publication?.id);log('Uploaded: '+a.slot);project=await api.call('agent/status',{id:state.projectId});record(project);
- }
- if(state.confirmed.length!==slots.length)throw Error('九项素材尚未全部回读确认，请续传同一回执');
- if(draftOnly)return {id:project.id,state:project.state,confirmed:state.confirmed.length,adoptable:false};
- const agreement=await terms(api.origin);
- if(config.agreementSha256!==agreement.sha256)throw Error('已保存草稿，须由作者阅读并确认当前投稿协议后再使用同一回执送审');
- await api.call('agent/submit',{id:state.projectId,expectedRevision:project.revision,accepted:true,agreementSha256:agreement.sha256});
- const result=await api.call('agent/status',{id:state.projectId});
- record(result);
- if(!['pending','approved'].includes(result.state))throw Error('尚未回读到待审状态，请查询原作品，勿另建');
- return result;
+ const adapter={
+  async open(){
+   if(!state.projectId){
+    const p=await api.call('agent/create',{requestId:state.requestId,name:m.pet.name,identity:m.identity,series:m.pet.series});
+    if(!p?.id)throw Error('未确认学院作品号，保留原请求');
+    state.projectId=p.id;
+    saveJSON(receipt,state);
+   }
+   await readBack();
+   return {readOnly:project.state!=='draft'};
+  },
+  confirmedHash(a){
+   const stored=project.assets?.[a.slot];
+   if(stored && stored.sha256!==a.sha256)throw Error('Remote slot has different bytes; do not overwrite');
+   return stored?.sha256;
+  },
+  async put(a){
+   if(project.state!=='draft')throw Error('作品已送审，停止上传');
+   await api.call('agent/progress',{id:state.projectId,message:'准备上传已生成素材：'+a.slot});
+   let ticket=await api.call('agent/reserve',{id:state.projectId,slot:a.slot}),previous;
+   for(let n=0;n<200;n++){
+    ticket=await api.call('agent/ticket',{ticketId:ticket.ticketId});
+    if(ticket.state==='ready')break;
+    if(ticket.state!=='waiting')throw Error('Original upload in progress; query status before retrying');
+    if(ticket.position!==previous){log('Waiting for upload slot: '+ticket.position);previous=ticket.position;}
+    await new Promise(r=>setTimeout(r,Math.max(3000,ticket.pollAfterMs||0)));
+   }
+   if(ticket.state!=='ready')throw Error('Upload queue wait ended; resume with the same receipt');
+   await api.upload(ticket.ticketId,a.file,config.source||a.source||'Reviewed local export '+m.publication?.id);
+   await readBack();
+   log('Uploaded: '+a.slot);
+  },
+  async verify(){
+   if(state.confirmed.length!==slots.length)throw Error('九项素材尚未全部回读确认，请续传同一回执');
+   return {id:project.id,state:project.state,confirmed:state.confirmed.length,adoptable:false};
+  }
+ };
+ return runDraft({record:state,platform:'academy',taskId:state.requestId,digest,rows:assets,adapter,
+  persist:()=>saveJSON(receipt,state)});
 }
 module.exports={client,submit,probe,terms,reviewedBundle,official};
 if(require.main===module){
  const args=process.argv.slice(2),cmd=args.shift(),value=k=>args.includes(k)?args[args.indexOf(k)+1]:null;
  (async()=>{
-  if(cmd==='owner'){
-   await require('./lib/academy-owner.cjs').interactive({bundle:value('--bundle'),receipt:value('--receipt'),source:value('--source')});
+  if(cmd==='owner'||cmd==='owner-review'){
+   await require('./lib/academy-owner.cjs').interactive({bundle:value('--bundle'),receipt:value('--receipt'),source:value('--source'),review:cmd==='owner-review',configFile:value('--config')});
    return;
   }
   if(cmd==='probe'){
    const info=await probe(value('--origin')||official);
    console.log(JSON.stringify({...info,agreement:await terms(info.origin)},null,2));return;
   }
-  if(!['draft','submit','status'].includes(cmd)||!value('--config')||!value('--receipt')||(cmd!=='status'&&!value('--bundle')))
-   throw Error('Use probe [--origin URL], draft|submit --config PRIVATE_JSON --bundle EXPORT_DIR --receipt PRIVATE_RECEIPT, or status --config PRIVATE_JSON --receipt PRIVATE_RECEIPT');
+  if(cmd==='submit')throw Error('已停止自动送审。请用 draft 保存私人草稿，送审仅限本人使用 owner-review');
+  if(!['draft','status'].includes(cmd)||!value('--config')||!value('--receipt')||(cmd!=='status'&&!value('--bundle')))
+   throw Error('Use probe, owner, owner-review, draft --config PRIVATE_JSON --bundle EXPORT_DIR --receipt PRIVATE_RECEIPT, or status --config PRIVATE_JSON --receipt PRIVATE_RECEIPT');
   const cfg=JSON.parse(fs.readFileSync(value('--config'))),receipt=path.resolve(value('--receipt'));
   let result;
   if(cmd==='status'){

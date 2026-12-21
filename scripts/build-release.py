@@ -64,7 +64,9 @@ def gather(commit, dependency):
                 content=content.replace(b"\r\n",b"\n").replace(b"\n",b"\r\n")
             files[name]=content
     check(ALLOWED.issubset(files) and {"scripts/studio.cjs","scripts/launch.cjs","scripts/lib/runtime.cjs",
-          "scripts/lib/class-batch.cjs","scripts/class-pack.py"}.issubset(files), "Missing source files")
+          "scripts/lib/class-batch.cjs","scripts/class-pack.py","scripts/lib/publish-task.cjs",
+          "scripts/lib/class-drafts.cjs","scripts/academy-agent.cjs","scripts/lib/academy-owner.cjs",
+          "references/agent-submission.md"}.issubset(files), "Missing source files")
     package=json.loads(files["package.json"])
     lock=json.loads(files["package-lock.json"])
     dep=lock["packages"]["node_modules/playwright-core"]

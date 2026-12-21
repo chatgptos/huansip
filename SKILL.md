@@ -7,6 +7,8 @@ description: 本地课堂宠物素材生产台，管理真实图片/视频、提
 
 S1 先看 [双平台指南](references/class-drafts.md)。已有 Class 图片只需连接 13121，再运行 class-list、class-validate。本人授权后才可 class-start 或 class-batchstart。不得代签、送审或上架。学院图片先行可本机入库或导出，完整线上投稿仍需九项。上传、校验、重试均无需模型。
 
+优先读取原任务和服务器回执，已有 100 套预检时不重复扫描。学院授权只用 [draft](references/agent-submission.md) 写私人草稿，保留原授权和原回执。禁止 Agent 执行 owner-review。授权失效、作品号不唯一或原件摘要变化时停在原任务，交给本人核实。
+
 先运行`node scripts/studio.cjs doctor`，再用`serve --workspace <空制作目录>`启动本机界面。读取[工作流程](references/workflow.md)和[自动工作](references/workers.md)，创建档案后由AI领取任务、使用宿主真实生成工具、记录平台回执并上传。保留成功产物与在途任务ID，不重复扣费；新费用先取得本次报价确认。图片与视频逐项核对原尺寸、身份和动作，缺项不能上架。
 
 模型账号按[接入说明](references/providers.md)处理，本人验证码由用户完成，不伪造注册成功。DeepSeek Harness宿主使用[独立扩展](integrations/deepseek-harness/README.md)，其密钥不进入素材包。跨产品先看[目标差异](references/targets.md)，每个产品分别授权、审核、验收。本地publish是作品库状态，不是生产发布。用户提供限时平台制作授权后，才按[上传SDK](references/agent-submission.md)提交；未开放的目标保持待接入。

@@ -214,7 +214,7 @@
         picture = el("div", null, { class: "project-art" });
       picture.append(
         el("img", null, { src: a ? src(p, a) : "/logo.svg", alt: p.name, loading: "lazy" }),
-        badge(p.status === "published" ? "本地已上架" : "制作中"),
+        badge(p.status === "published" ? "已存入本机" : "制作中"),
       );
       const info = el("div", null, { class: "project-info" }),
         bar = el("div", null, { class: "progress-bar" });
@@ -253,7 +253,7 @@
   function renderDetail(p) {
     $("#project-name").textContent = p.name + (p.edition ? " · " + p.edition : "");
     $("#project-description").textContent = p.id + (p.target === "classroom" ? " · Class / 十级成长与十级学院装" : " · 幻兽学院 / 五形态四动作");
-    $("#project-status").textContent = p.status === "published" ? "本地已上架" : "制作中";
+    $("#project-status").textContent = p.status === "published" ? "已存入本机" : "制作中";
     const tabs = $("#tabs");
     tabs.replaceChildren();
     for (const [key, label] of [
@@ -286,14 +286,14 @@
     return s;
   }
   function flow(p, panel) {
-    const s = surface("从定稿到上架，每一步都有产物"),
+    const s = surface("从定稿到本机入库"),
       row = el("div", null, { class: "flow" });
     for (const [title, note] of [
       ["身份定稿", current(p, "image", p.target==="classroom"?"base-10":"adult") ? "成年图已导入" : "先完成成年图作为参考"],
       [p.target==="classroom"?"成长与套装":"五形态", p.assets.filter((a) => a.kind === "image").length + "份图片，逐张审核"],
       [p.target==="classroom"?"无需视频":"四动作", p.target==='classroom'?'本站仅要求20张成长/套装图片':p.assets.filter((a) => a.kind === "video").length + "份视频，先看原尺寸"],
       ["质量审核", p.progress.completedSlots + " / "+p.progress.required+" 项已通过"],
-      ["本地上架", p.status === "published" ? "作品库可见" : "全部通过后可上架"],
+      ["本机入库", p.status === "published" ? "本机作品库可见" : "素材审核通过后可入库"],
     ]) {
       const x = el("article");
       x.append(el("strong", title), el("small", note));
@@ -317,28 +317,28 @@
     panel.append(identity);
     const pub = surface("审核通过，再进入作品库");
     pub.append(
-      el("p", "本地上架保留版本和旧素材。导出后由目标项目接入；这里不会直接更新线上网站。", {
+      el("p", "入库和导出只保存在这台电脑，旧版本和原素材都会保留。平台投稿、送审和公开发布需分别确认。", {
         class: "muted",
       }),
     );
     const actions = el("div", null, { class: "card-actions" });
     actions.append(
       button(
-        p.status === "published" ? "发布新的本地版本" : "审核完成并本机入库",
+        p.status === "published" ? "保存新的本机版本" : "审核完成并本机入库",
         () => mutate(p, "publish", {}),
         "primary",
       ),
-      button("下架但保留素材", () => mutate(p, "unpublish", { note: "本地运营下架" })),
-      button("导出已上架素材包", async () => {
+      button("撤回本机入库，保留素材", () => mutate(p, "unpublish", { note: "撤回本机入库" })),
+      button("导出素材包", async () => {
         const r = await api("/api/projects/" + p.id + "/export", {});
         message("已导出到 " + r.path);
       }),
     );
     if (p.target !== "classroom") {
-      actions.append(button("图片先上架 · 视频后补", () => mutate(p, "publish", {mediaMode:"image-first"})));
+      actions.append(button("图片先入库 · 视频后补", () => mutate(p, "publish", {mediaMode:"image-first"})));
       const pending = p.published?.videoPending;
       pub.append(el("p", pending?.length ? "本机图片版待补充 · " + pending.map(s => state.labels[s] || s).join("、") +
-        "。补齐并审核后发布新版本，原版保留。" : "图片版需要五张形态全部审核通过。学院在线投稿仍需四段动作。", {class:"muted"}));
+        "。补齐并审核后可另存本机新版本，原版保留。" : "图片版需要五张形态全部审核通过。学院在线投稿仍需四段动作。", {class:"muted"}));
     }
     pub.append(actions);
     panel.append(pub);
@@ -531,7 +531,7 @@
             reviewed: "素材审核",
             claimed: "AI领取任务",
             "provider-status": "平台进度",
-            "published-local": "本地上架",
+            "published-local": "已存入本机",
             "unpublished-local": "本地下架",
           }[e.type] || e.type,
         ),

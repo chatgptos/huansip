@@ -60,6 +60,15 @@ test("manual draft: wait for GET, 20 server hashes, no duplicate on repeat", asy
   await s.finished;
   const result = s.status(task);
   assert.equal(result.state, "saved");
+  const transfer = s.read(task).transfer;
+  assert.equal(transfer.platform,"classroom");
+  assert.equal(transfer.taskId,task);
+  assert.equal(transfer.digest,body.digest);
+  assert.equal(transfer.phase,"saved");
+  assert.equal(transfer.remoteState,"draft");
+  assert.equal(transfer.projectId,result.projectId);
+  assert.equal(Object.keys(transfer.confirmed).length,20);
+  assert.equal(transfer.confirmed["base-1"],sha("base-1"));
   assert.equal(result.remote.mapped, true);
   assert.equal(api.p.draft.images["1"], sha("base-1"));
   assert.equal(api.p.draft.outfits.academy["10"], sha("academy-10"));
@@ -69,7 +78,61 @@ test("manual draft: wait for GET, 20 server hashes, no duplicate on repeat", asy
   assert.equal(api.saves, 1);
   api.p.review_status = "pending";
   assert.equal((await s.refresh({ task })).remote.status, "pending");
+  assert.equal(s.read(task).transfer.remoteState,"pending");
   assert(!fs.readFileSync(path.join(dir, "class-drafts", task + ".json"), "utf8").includes("fixture"));
+});
+
+test("zero author allowance stops new drafts but allows original ID recovery and existing uploads", async t => {
+  const {api,open,body}=fixture(t);
+  api.identify=async()=>({owner:api.owner,canCreate:true,quota:{remaining:api.remaining}});
+  api.remaining=0;
+  const s=await open(), job=await s.start(body);
+  await s.finished;
+  assert.equal(api.creates,0);
+  assert.equal(s.read(job.task).httpStatus,422);
+  api.remaining=1;
+  api.lostCreate=true;
+  await s.start(job);
+  await s.finished;
+  api.remaining=0;
+  api.failAt=2;
+  await s.start(job);
+  await s.finished;
+  assert.equal(s.status(job.task).confirmed,2);
+  api.failAt=-1;
+  await s.start(job);
+  await s.finished;
+  assert.equal(s.status(job.task).state,"saved");
+  assert.equal(api.creates,1);
+  assert.equal(api.uploads.length,20);
+});
+
+test("Class refuses an empty revision of a previously public project even with the same marker", async t => {
+  const {api,open,body}=fixture(t);
+  const s=await open();
+  api.failAt=0;
+  const job=await s.start(body);
+  await s.finished;
+  api.failAt=-1;
+  api.p.has_public_version=true;
+  await s.start(job);
+  await s.finished;
+  assert.match(s.status(job.task).error,/已有公开版本/);
+  assert.equal(api.uploads.length,0);
+  assert.equal(api.saves,0);
+});
+
+test("ambiguous Class marker does not pick one of the drafts after a lost reply", async t => {
+  const {api,open,body}=fixture(t);
+  api.lostCreate=true;
+  const s=await open(),job=await s.start(body);
+  await s.finished;
+  api.list=async page=>({pages:2,items:[{...api.p,id:String(page).repeat(32)}]});
+  await s.start(job);
+  await s.finished;
+  assert.match(s.status(job.task).error,/标记不唯一/);
+  assert.equal(api.creates,1);
+  assert.equal(api.uploads.length,0);
 });
 
 test("resume after slot 7 fails and service restarts, reject cross-account retry", async t => {
@@ -79,6 +142,11 @@ test("resume after slot 7 fails and service restarts, reject cross-account retry
   const job = await s.start(body);
   await s.finished;
   assert.equal(s.status(job.task).confirmed, 6);
+  const legacy=s.read(job.task);
+  assert.equal(legacy.transfer.phase,"failed");
+  assert.equal(Object.keys(legacy.transfer.confirmed).length,6);
+  delete legacy.transfer;
+  s.write(legacy,"failed"); // rc.2 receipt
   api.failAt = -1;
   api.owner = "other";
   await assert.rejects((await open()).start(job), /原 Class/);

@@ -9,8 +9,8 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       <article class="surface">
         <div class="class-line"><h2>幻兽学院 · 五个形态与四段动作</h2>
           <button id="academy-create" class="primary">新建学院作品</button></div>
-        <p>五个形态通过审核可先存图片版，补齐四段动作后发布完整版本。</p>
-        <div class="muted">站点投稿沿用学院 PetAgent 授权和独立审核。远程作品号以学院回执为准，当前页面只显示本机档案。</div>
+        <p>五个形态可先保存在本机。补齐四段动作后，可导出完整作品并用本人授权投稿。</p>
+        <div class="muted">这里显示本机作品。学院投稿先保存私人草稿，送审需本人另行确认。作品号以学院回执为准。</div>
       </article>
       <div id="academy-projects"></div>
     </section>
@@ -176,7 +176,9 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       account = { ...next, since: Date.now() };
       $("#class-identity").textContent = "Class · " + account.account;
       $("#session-info").textContent = account.canCreate
-        ? "已连接 · 请保留登录窗口" + (Number.isInteger(account.projects) ? " · 已有 " + account.projects + " 份作品" : "")
+        ? "已连接 · 请保留登录窗口" + (account.quota
+          ? " · 作品 " + account.quota.used + " / " + account.quota.limit + " · 可新建 " + account.quota.remaining + " 份"
+          : (Number.isInteger(account.projects) ? " · 已有 " + account.projects + " 份作品" : "") + " · 额度未返回，请核对 Class 创作中心")
         : "已登录，需在 Class 使用已开通开发协作的主账号。";
       $("#class-hint").textContent = "";
       buttons();

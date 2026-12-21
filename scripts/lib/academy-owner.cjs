@@ -5,7 +5,8 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { Writable } = require('node:stream');
 const readline = require('node:readline/promises');
-const { probe, terms, official, submit, reviewedBundle } = require('../academy-agent.cjs');
+const { probe, terms, official, submit, reviewedBundle, client } = require('../academy-agent.cjs');
+const { saveJSON } = require('./publish-task.cjs');
 const hash = b => crypto.createHash('sha256').update(b).digest('hex');
 const check = (ok, msg) => { if (!ok) throw Error(msg); };
 const prefix = '/api/pet-production/';
@@ -66,13 +67,16 @@ async function verify({id,manifest,call}) {
  return {origin:official,id,state:p.state,revision:p.revision,submittedAt:p.submittedAt||null,
   checkedAt:new Date().toISOString(),ownerList:true,ownerDetail:true,assets};
 }
-async function connect({bundle,receipt,source,confirm,credentials,log,api=request,seal=protect}) {
+async function connect({bundle,receipt,source,confirm,credentials,log,api=request,seal=protect,
+ review=false,confirmReview,configFile}) {
  check(bundle && receipt && clean(source) && source.length>=3 && source.length<=540,'请指定原工坊导出目录、私有回执路径和真实来源说明');
  const manifest=reviewedBundle(bundle), name=manifest.m.pet.name, digest=hash(manifest.manifestBytes);
  check(clean(name) && name.length<=40,'作品名称无效');
  const grantPath=receipt+'.dpapi';
  for(const file of [receipt,grantPath]) if(fs.existsSync(file)) check(fs.lstatSync(file).isFile(),'回执或凭据路径无效');
- const previous=fs.existsSync(receipt)?read(receipt):null;
+ let previous=fs.existsSync(receipt)?read(receipt):null;
+ if (review) check(previous?.projectId && previous.origin===official && previous.manifestSha256===digest,
+  '送审只能使用原私人草稿回执，不能新建作品');
  const caps=await probe(official);
  check(manifest.assets.every(a=>fs.statSync(a.file).size===a.bytes && a.bytes>0 && a.bytes<=Math.min(33554432,caps.maxFileBytes)),'请检查九项素材大小');
  const legal=(await api('/api/health')).registrationLegal;
@@ -88,30 +92,84 @@ async function connect({bundle,receipt,source,confirm,credentials,log,api=reques
  const call=(route,body,asset)=>api(prefix+route,auth.token,body,asset);
  try {
   const list=await call('owner/list',{});
+  let grant;
+  if(fs.existsSync(grantPath)){
+   grant=JSON.parse(seal(fs.readFileSync(grantPath),true).toString('utf8'));
+   check(grant.digest===digest && grant.source===source && grant.id===hash(grant.token),'作品或授权不匹配');
+  } else if(configFile && previous?.projectId){
+   const cfg=read(configFile);
+   check(cfg.origin===official && typeof cfg.token==='string','请提供该作品原有学院授权');
+   grant={id:hash(cfg.token),token:cfg.token,digest,source};
+  }
+  // A lost create acknowledgement can be recovered only under this same
+  // dedicated grant, never by the public catalogue ID or by name alone.
+  if(!review && !previous?.projectId && grant && Array.isArray(list.projects)){
+   const related=list.projects.filter(p=>p.grantId===grant.id);
+   if(related.length){
+    const p=related[0];
+    check(related.length===1 && p.name===name && p.identity===manifest.m.identity && p.series===manifest.m.pet.series &&
+     (previous?.requestId || grant.requestId) && (!previous?.requestId || !grant.requestId || previous.requestId===grant.requestId),
+     '原号不唯一或身份不匹配，请核实原稿');
+    const own=await client({origin:official,token:grant.token}).call('agent/status',{id:p.id});
+    check(own.id===p.id && own.grantId===grant.id && own.name===name &&
+     Object.entries(own.assets||{}).every(([s,a])=>manifest.assets.some(v=>v.slot===s && v.sha256===a.sha256)),
+     '原作品号或素材冲突，停止恢复');
+    previous={origin:official,requestId:previous?.requestId||grant.requestId,manifestSha256:digest,projectId:p.id};
+    saveJSON(receipt,previous);
+   } else if(!previous && !grant.requestId) throw Error('原回执缺失，不能确认原号，停止建稿');
+  }
   const existing=matchOwner(list,previous,name,digest);
   let id=existing?.id;
   if(!['pending','approved'].includes(existing?.state)){
-   let grant;
-   if(fs.existsSync(grantPath)){
-    grant=JSON.parse(seal(fs.readFileSync(grantPath),true).toString('utf8'));
-    check(grant.digest===digest && grant.source===source && list.grants.some(g=>g.id===grant.id&&!g.revokedAt&&g.expiresAt>Date.now()),
+   if(grant){
+    check((!existing || existing.grantId===grant.id) &&
+     list.grants.some(g=>g.id===grant.id&&!g.revokedAt&&g.expiresAt>Date.now()),
      '请核实本机原作者、授权有效期和作品来源，禁止另建重复稿。');
    } else {
-    check(!previous,'请使用保存原授权的电脑续传');
+    check(!previous && !review,'请使用保存原授权的电脑续传');
     check(seal(seal(Buffer.from('local')),true).toString()==='local','凭据保护自检失败');
     const g=await call('owner/grant',{password:cred.password,label:'CREATURE WORKSHOP · S1',accepted:true});
     check(g?.scopes?.slice().sort().join(',')==='draft,status,submit,upload' && g.id===hash(g.token),'授权范围或回执异常');
-    grant={digest,source,token:g.token,id:g.id};
+    grant={digest,source,token:g.token,id:g.id,requestId:crypto.randomUUID()};
     fs.writeFileSync(grantPath,seal(Buffer.from(JSON.stringify(grant))),{flag:'wx',mode:0o600});
    }
    cred.password='';
-   log('本人授权已核实。开始使用原制造机逐项上传及回读。');
-   const result=await submit({bundle,receipt,log,config:{origin:official,token:grant.token,agreementSha256:agreement.sha256,reviewedHash:digest,source}});
-   id=result.id;
+   if(!review){
+    log('本人授权已核实。仅保存私人草稿，逐项上传及回读。');
+    const result=await submit({bundle,receipt,log,config:{origin:official,token:grant.token,
+     requestId:grant.requestId,reviewedHash:digest,source}});
+    id=result.id;
+   }
   }
   check(id===read(receipt).projectId,'远端作品号与回执不一致');
   log('正在逐项核对作者后台、五张原图和四段视频。');
   const proof=await verify({id,manifest,call});
+  if(review && proof.state==='draft'){
+   check(Number.isSafeInteger(proof.revision) && proof.revision===previous.revision,'草稿修订已变化，请先核对原稿');
+   check(typeof confirmReview==='function' && await confirmReview({name,id,revision:proof.revision,source,agreement})===true,
+    '已保留私人草稿，没有送审');
+   const latest=await terms(official);
+   check(agreement.sha256===latest.sha256,'协议已变化，请重新阅读，未送审');
+   const agent=client({origin:official,token:grant.token});
+   await agent.call('agent/submit',{id,expectedRevision:proof.revision,accepted:true,agreementSha256:latest.sha256});
+   const p=await call('owner/detail',{id});
+   const updated=await call('owner/list',{});
+   check(p.id===id && p.revision===proof.revision && ['pending','approved'].includes(p.state) &&
+    updated.projects.some(x=>x.id===id&&x.state===p.state) &&
+    proof.assets.every(a=>p.assets?.[a.slot]?.sha256===a.sha256),'送审回执待核实，只查原作品');
+   proof.state=p.state;proof.submittedAt=p.submittedAt||null;
+  }
+  const current=read(receipt);
+  check(current.projectId===id && current.manifestSha256===digest,'任务已更改，请核对原回执');
+  current.lastState=proof.state;
+  current.revision=proof.revision;
+  current.confirmed=proof.assets.map(a=>a.slot);
+  if(current.transfer){
+   current.transfer.remoteState=proof.state;
+   current.transfer.phase=proof.state==='draft'?'saved':'read-only';
+   current.transfer.updatedAt=proof.checkedAt;
+  }
+  saveJSON(receipt,current);
   fs.writeFileSync(receipt+'.verified-'+Date.now()+'.json',JSON.stringify(proof,null,2)+'\n',{flag:'wx',mode:0o600});
   return proof;
  } finally {
@@ -133,10 +191,16 @@ async function promptOwner(options){
   console.log(name+' · 五张图片、四段视频 · '+digest.slice(0,12)+'\n来源：'+source);
   console.log('用户协议 '+official+legal.termsPath+'\n隐私政策 '+official+legal.privacyPath);
   console.log('投稿协议 '+agreement.version+'\n'+agreement.paragraphs.join('\n'));
-  console.log('仅授权本人制作、上传、送审和查状态，最长 24 小时。本机加密保存制作授权。');
-  console.log('只提交这一份作品，不自动审核或另开领养入口。密码只用于学院验证，不保存。');
-  return (await ask('阅读并同意以上协议、确认权属及投稿，请输入 YES，其他输入取消  ')).trim()==='YES';
- },credentials:async()=>({username:(await ask('本人学院主账号  ')).trim(),password:await ask('学院密码（输入不显示）  ',true)})});
+  console.log('登录只用于本人学院验密。受限授权最长 24 小时，当前 Windows 用户加密保存。');
+  console.log(options.review?'只核对原草稿，校验后将另行询问是否送审。不会上传、建稿或发布。':
+   '只上传私人草稿。新稿会占用平台名额，不改原公开作品，不送审、不发布。');
+  return (await ask('同意显示的协议与本次操作，请输入 YES，其他输入取消  ')).trim()==='YES';
+ },credentials:async()=>({username:(await ask('本人学院主账号  ')).trim(),password:await ask('学院密码（输入不显示）  ',true)}),
+ confirmReview:async({name,id,revision,source,agreement})=>{
+  console.log(name+' · '+id+' · 修订 '+revision+' · 已回读原件 9/9');
+  console.log('来源：'+source+'\n投稿协议 '+agreement.version+'\n'+agreement.paragraphs.join('\n'));
+  return (await ask('确认权属并送交管理员审核，请输入 REVIEW '+id+' 。直接回车保留私人草稿  ')).trim()==='REVIEW '+id;
+ }});
  console.log('学院作品号 '+proof.id+'  状态 '+proof.state+'  后台校验 '+proof.assets.length+'/9。公开上架须另行核验。');
 }
 async function interactive(options){

@@ -1,7 +1,12 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {createHash,randomBytes}=require('node:crypto');
-const {client,probe,terms}=require('../scripts/academy-agent.cjs');
+const {client,probe,terms,submit}=require('../scripts/academy-agent.cjs');
+test('legacy auto-submit cannot contact the platform',async t=>{
+ t.mock.method(global,'fetch',()=>assert.fail('no request allowed'));
+ await assert.rejects(()=>submit({draftOnly:false}),/本人另行确认/);
+ assert.equal(global.fetch.mock.callCount(),0);
+});
 const old='https://hsschool.bjcwyuan.com',site='https://ai.guogunag.com';
 const token='hsxy_pa_'+randomBytes(32).toString('base64url');
 const fixture=()=>({code:0,data:{version:'0.3.0-candidate',scopedAgentGrant:true,maxFileBytes:33554432,uploadQueue:'mysql'}});

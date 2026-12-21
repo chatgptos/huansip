@@ -110,12 +110,12 @@ async function run() {
       phase=first?"image-first":"complete";
       if(!first)await snap("nine-slots");
       await tab("生产流程");
-      const label=first?"图片先上架 · 视频后补":"发布新的本地版本";
+      const label=first?"图片先入库 · 视频后补":"保存新的本机版本";
       await clickAndWait("/publish",()=>button(label).click());
       const published=project().published;
       assert.equal(published.assetIds.length,first?5:9);
       if(first)assert.deepEqual([...published.videoPending].sort(),slots.slice(5).sort());
-      const result=await clickAndWait("/export",()=>button("导出已上架素材包").click());
+      const result=await clickAndWait("/export",()=>button("导出素材包").click());
       const manifest=path.join(result.path,"publication.json"),j=json(manifest);
       assert.equal(j.protocol,1);assert.equal(j.assets.length,first?5:9);
       for(const row of j.assets)assert.equal(hash(path.join(result.path,row.file)),chosen.find(a=>a.slot===row.slot).sha256);

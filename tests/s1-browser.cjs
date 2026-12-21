@@ -65,6 +65,7 @@ async function main() {
       await p.screenshot({path:path.join(pictures,name+".png"),fullPage:true});
     };
     await p.click("#class-connect");
+    await p.waitForFunction(()=>document.querySelector("#session-info").textContent.includes("额度未返回"));
     await p.waitForFunction(()=>document.querySelector("#class-identity").textContent.includes("offline"));
     const bridge=createBridge({studioEntry:entry,workspace:home,artifactRoot:path.join(home,"artifacts")});
     const run=(method,data)=>bridge.run("class-"+method,{data:JSON.stringify(data)});

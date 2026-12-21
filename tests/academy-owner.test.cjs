@@ -24,7 +24,7 @@ function local(t){
  const pass=randomBytes(10).toString('hex'), token='hsxy_pa_'+randomBytes(32).toString('base64url');
  const bearer=randomBytes(32).toString('hex');
  const authorGrant={id:sha(token),expiresAt:Date.now()+20000,scopes:['draft','status','submit','upload']};
- const p={id:randomUUID(),name:m.pet.name,revision:1,state:'draft',assets:{}};
+ const p={id:randomUUID(),name:m.pet.name,identity:m.identity,series:m.pet.series,grantId:authorGrant.id,revision:1,state:'draft',assets:{}};
  const calls=[];
  let pause=true;
  t.mock.method(globalThis,'fetch',async (url,opts={})=>{
@@ -91,17 +91,62 @@ test('One grant and project, lost acknowledgement resumes and nine protected ori
  const {calls,options,p,pass,token,bearer}=local(t);
  await assert.rejects(()=>connect(options),/lost ACK/);
  const proof=await connect(options);
- assert.equal(proof.id,p.id);assert.equal(proof.state,'pending');
+ assert.equal(proof.id,p.id);assert.equal(proof.state,'draft');
  assert.equal(proof.assets.length,9);
+ const record=JSON.parse(fs.readFileSync(options.receipt));
+ assert.equal(record.transfer.platform,'academy');
+ assert.equal(record.transfer.taskId,record.requestId);
+ assert.equal(record.transfer.digest,record.manifestSha256);
+ assert.equal(record.transfer.phase,'saved');
+ assert.equal(record.transfer.remoteState,'draft');
+ assert.equal(record.transfer.projectId,proof.id);
+ assert.deepEqual(record.transfer.confirmed,Object.fromEntries(proof.assets.map(a=>[a.slot,a.sha256])));
  const check=await connect(options);
  assert.equal(check.id,p.id);
- for(const [action,count] of Object.entries({'owner/grant':1,'agent/create':1,upload:9,'agent/submit':1,'auth/logout':3,asset:18}))
+ for(const [action,count] of Object.entries({'owner/grant':1,'agent/create':1,upload:9,'agent/submit':0,'auth/logout':3,asset:18}))
   assert.equal(calls.filter(k=>k===action).length,count,action);
  for(const str of [pass,bearer,token]){
   assert.ok(!JSON.stringify(proof).includes(str));
   for(const f of fs.readdirSync(options.bundle).filter(n=>n.startsWith('local.json')))
    assert.ok(!fs.readFileSync(path.join(options.bundle,f)).includes(str));
  }
+});
+test('Review never creates a draft and needs a second author confirmation after nine checks',async t=>{
+ const {calls,options,p}=local(t);
+ const review={...options,review:true,confirmReview:async()=>false};
+ await assert.rejects(()=>connect(review),/原私人草稿/);
+ await assert.rejects(()=>connect(options),/lost ACK/);
+ await connect(options);
+ await assert.rejects(()=>connect(review),/没有送审/);
+ assert.equal(p.state,'draft');
+ const outcome=await connect({...review,confirmReview:async x=>x.id===p.id&&x.revision===1});
+ assert.equal(outcome.state,'pending');
+ const {transfer}=JSON.parse(fs.readFileSync(options.receipt));
+ assert.equal(transfer.phase,'read-only');assert.equal(transfer.remoteState,'pending');
+ await connect({...review,confirmReview:async()=>assert.fail('already pending')});
+ assert.equal(calls.filter(k=>k==='agent/submit').length,1);
+ assert.equal(calls.filter(k=>k==='agent/create').length,1);
+ assert.equal(calls.filter(k=>k==='upload').length,9);
+});
+test('Lost local receipt recovers by bound grant and owner ID without duplicate creation',async t=>{
+ const {calls,options,p}=local(t);
+ await assert.rejects(()=>connect(options),/lost ACK/);
+ fs.renameSync(options.receipt,options.receipt+'.offline');
+ assert.equal((await connect(options)).id,p.id);
+ assert.equal(calls.filter(k=>k==='agent/create').length,1);
+ assert.equal(calls.filter(k=>k==='upload').length,9);
+ assert.equal(calls.includes('agent/submit'),false);
+});
+test('A changed revision or foreign asset stops review before consent',async t=>{
+ const {calls,options,p}=local(t);
+ await assert.rejects(()=>connect(options),/lost ACK/);
+ await connect(options);
+ const review={...options,review:true,confirmReview:async()=>assert.fail('cannot review')};
+ p.revision++;
+ await assert.rejects(()=>connect(review),/修订已变化/);
+ p.assets.egg.sha256=sha('other');
+ await assert.rejects(()=>connect(review),/素材摘要/);
+ assert.equal(calls.includes('agent/submit'),false);
 });
 test('Foreign receipts, same-name uploads and bad asset evidence fail closed',async()=>{
  const old={id:randomUUID(),name:'old',state:'pending'};

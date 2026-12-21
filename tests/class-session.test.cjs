@@ -39,6 +39,23 @@ test("official login and permission checks use the same browser and invalidate s
   await assert.rejects(api.create({}),/登录/);
   assert.equal(calls.length,5);
 });
+test("author quota must come from a fresh server limit and contribution, not storage or defaults", async () => {
+  const {api, replies} = session();
+  const service = new ClassDrafts(".",api);
+  for (const [limit, used, remaining] of [[6,3,3],[5,5,0],[4,5,0],[undefined,1,null],[3,undefined,null],["5",1,null]]) {
+    replies.push([200,{user:{id:1,username:"author"}}],
+      [200,{can_create:true,project_limit:limit,storage_limit_bytes:999,contribution:{projects:used}}]);
+    const {quota} = await service.connect();
+    if (remaining === null) assert.equal(quota,null);
+    else {
+      assert.equal(quota.used,used);
+      assert.equal(quota.limit,limit);
+      assert.equal(quota.remaining,remaining);
+      assert.ok(Date.parse(quota.checkedAt));
+      assert.equal(quota.source, "/api/developer/community/self");
+    }
+  }
+});
 test("a closed window or lost permission never starts a draft", async () => {
   const {api, replies} = session();
   const service = new ClassDrafts(".",api);

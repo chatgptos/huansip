@@ -84,8 +84,15 @@ class ClassSession {
     const account = user?.login_username || user?.username;
     if (!account || user.id == null) throw Error("无法确认 Class 登录身份");
     const self = await this.request("/developer/community/self");
+    const used = self.contribution?.projects, limit = self.project_limit;
+    // Only count author-scoped server fields. Other limits may refer to bytes
+    // or lightweight resources. Do not assume any particular account quota.
+    const quota = [used, limit].every(n => Number.isSafeInteger(n) && n >= 0)
+      ? { used, limit, remaining: Math.max(0, limit - used),
+          checkedAt: new Date().toISOString(), source: "/api/developer/community/self" }
+      : null;
     return { owner: sha(JSON.stringify([origin, user.license?.workspace_id, user.id, account])),
-      account, canCreate: self.can_create === true, projects: self.contribution?.projects };
+      account, canCreate: self.can_create === true, projects: used, quota };
   }
   create(fields) { return this.request(projects, "POST", fields); }
   list(page) { return this.request(projects + "?page=" + page); }

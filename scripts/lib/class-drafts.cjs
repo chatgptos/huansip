@@ -4,6 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { setTimeout: sleep } = require("node:timers/promises");
 const { ClassSource, sha } = require("./class-source.cjs");
 const { ClassSession } = require("./class-session.cjs");
+const { runDraft, saveJSON } = require("./publish-task.cjs");
 const hex = /^[a-f0-9]{64}$/;
 const projectId = /^[a-f0-9]{32}$/;
 const now = () => new Date().toISOString();
@@ -76,9 +77,7 @@ class ClassDrafts {
     task.state = state;
     if (state === "saved") task.verifiedDraft ??= verifiedDraft(task);
     task.updatedAt = now();
-    const file = this.file(task.id), tmp = file + "." + randomUUID() + ".part";
-    fs.writeFileSync(tmp, JSON.stringify(task), { flag: "wx", mode: 0o600, flush: true });
-    fs.renameSync(tmp, file);
+    saveJSON(this.file(task.id), task);
   }
 
   status(id) {
@@ -125,6 +124,10 @@ class ClassDrafts {
   }
 
   async author(write = true) {
+    return (await this.authorInfo(write)).owner;
+  }
+
+  async authorInfo(write = true) {
     const expected = this.owner;
     if (!expected) throw Object.assign(Error("请先在工作台连接 Class 账号"), {status:401});
     const account = await this.identity();
@@ -136,7 +139,7 @@ class ClassDrafts {
       this.grants.clear();
       throw Object.assign(Error("该账号暂无开发协作创作权限"), {status:403});
     }
-    return account.owner;
+    return account;
   }
 
   key(owner, digest) { return sha("classroom:" + owner + ":" + digest); }
@@ -189,7 +192,7 @@ class ClassDrafts {
       const prior = body.task ? this.read(body.task) : null;
       const pack = await this.source.validate(prior?.source || body.id);
       if (pack.digest !== (prior?.digest || body.digest)) throw Error("素材已变化，请重新校验，不能覆盖原稿");
-      const owner = await this.author(), id = this.key(owner, pack.digest);
+      const {owner, quota} = await this.authorInfo(), id = this.key(owner, pack.digest);
       if (expectedOwner && expectedOwner !== owner) throw Error("请使用原 Class 作者账号");
       if (prior && (prior.id !== id || prior.owner !== owner)) throw Error("请使用原 Class 作者账号");
       const grant = this.grants.get(id);
@@ -203,6 +206,7 @@ class ClassDrafts {
       const task = old || { id, target: "classroom", source: pack.id, digest: pack.digest,
         owner, via, fields, received: {}, marker: "huansip-" + randomUUID() };
       this.active = id;
+      task.quota = quota ?? null;
       task.httpStatus = null;
       task.error = null;
       this.write(task, "checking");
@@ -225,6 +229,11 @@ class ClassDrafts {
       if (await this.author(false) !== task.owner) throw Error("请使用原 Class 作者账号");
       const p = await this.api.detail(task.projectId);
       const verified = inspect(task, p);
+      if (task.transfer) {
+        task.transfer.remoteState = p.review_status;
+        task.transfer.updatedAt = task.remote.checkedAt;
+        task.transfer.phase = !verified ? "failed" : p.review_status === "draft" ? "saved" : "read-only";
+      }
       if (verified) { task.error = null; task.current = null; }
       else if (task.state === "saved") task.error = "站内草稿或映射已变化，请到 Class 查看";
       this.write(task, verified ? "saved" : "failed");
@@ -239,11 +248,19 @@ class ClassDrafts {
       // Class has no create idempotency key. A lost response must never trigger a second POST.
       for (let page = 1; page <= 10; page++) {
         const list = await this.api.list(page);
-        project = list.items.find(p => p.summary === t.marker && p.name === t.fields.name);
-        if (project || page >= list.pages) break;
+        if (!Number.isSafeInteger(list.pages) || list.pages > 10 || !Array.isArray(list.items))
+          throw Error("原稿列表不完整，请到 Class 核对，禁止重复创建");
+        for (const p of list.items) {
+          if (p.summary !== t.marker) continue;
+          if (project || p.name !== t.fields.name) throw Error("原稿标记不唯一或名称已改变，请到 Class 核对");
+          project = p;
+        }
+        if (page >= list.pages) break;
       }
       if (!project) throw Error("创建结果待核对，未找到原标记，已阻止重复建稿");
     } else {
+      if (t.quota?.remaining === 0)
+        throw Object.assign(Error("Class 作者作品额度已满，请核对作者后台后从原任务继续"), {status:422});
       t.creating = true;
       this.write(t, "creating");
       try {
@@ -261,21 +278,30 @@ class ClassDrafts {
   }
 
   async transfer(t, pack) {
-    await this.ensureProject(t);
-    const p = await this.api.detail(t.projectId);
-    if (inspect(t, p)) return this.complete(t);
-    if (p.revision !== t.revision || p.review_status !== "draft" || p.draft.summary !== t.marker ||
-        Object.keys(p.draft.images || {}).length || Object.keys(p.draft.outfits?.academy || {}).length)
-      throw Error("原稿已被编辑或送审，停止写入");
-    const images = {}, academy = {};
-    for (const row of pack.rows) {
-      const [group, level] = row.slot.split("-");
-      if (!t.received[row.slot]) {
-        t.current = row.slot;
-        this.write(t, "uploading");
+    const service = this;
+    let saved;
+    const adapter = {
+      async open() {
+        await service.ensureProject(t);
+        const p = await service.api.detail(t.projectId);
+        if (inspect(t, p)) {
+          saved = p;
+          return {readOnly:true};
+        }
+        if (p.live || p.has_public_version || ["published","preview"].includes(p.visibility))
+          throw Error("作品已有公开版本，只允许查看，请核对原稿");
+        if (p.revision !== t.revision || p.review_status !== "draft" || p.draft.summary !== t.marker ||
+            Object.keys(p.draft.images || {}).length || Object.keys(p.draft.outfits?.academy || {}).length)
+          throw Error("原稿已被编辑或送审，停止写入");
+        return {};
+      },
+      // Class decodes and re-encodes the original. Compare the server's digest
+      // with its own saved draft mapping, not the hash of the input file.
+      confirmedHash: row => t.received[row.slot],
+      async put(row) {
         let asset;
-        for (let attempt = 0; ; attempt++) {
-          try { asset = await this.api.upload(t.projectId, row); break; }
+        for (let attempt=0; ;attempt++) {
+          try { asset = await service.api.upload(t.projectId, row); break; }
           catch (e) {
             if (e.status !== 429 || attempt >= 2) throw e;
             await sleep(2500 * (attempt + 1));
@@ -285,22 +311,32 @@ class ClassDrafts {
           throw Error(row.slot + " 的服务器摘要或尺寸异常");
         if (Object.values(t.received).includes(asset.sha256)) throw Error(row.slot + " 转码后与其他图片重复");
         t.received[row.slot] = asset.sha256;
-        this.write(t, "uploading");
+      },
+      async save() {
+        const images = {}, academy = {};
+        for (const row of pack.rows) {
+          const [group, level] = row.slot.split("-");
+          (group === "base" ? images : academy)[level] = t.received[row.slot];
+        }
+        if (await service.author() !== t.owner) throw Error("Class 账号已变化");
+        await service.api.save(t.projectId, { ...t.fields, revision: t.revision, images,
+          outfits: { academy }, license_accepted: false });
+      },
+      async verify() {
+        const actual = saved || await service.api.detail(t.projectId);
+        if (!inspect(t, actual) || (!saved && (actual.review_status !== "draft" || actual.revision <= t.revision ||
+          actual.live || actual.has_public_version || ["published","preview"].includes(actual.visibility))))
+          throw Error("站点未确认完整草稿，请刷新原作品");
+        return {id:actual.id,state:actual.review_status};
       }
-      (group === "base" ? images : academy)[level] = t.received[row.slot];
-    }
-    t.current = null;
-    this.write(t, "saving");
-    if (await this.author() !== t.owner) throw Error("Class 账号已变化");
-    await this.api.save(t.projectId, { ...t.fields, revision: t.revision, images,
-      outfits: { academy }, license_accepted: false });
-    this.write(t, "verifying");
-    const actual = await this.api.detail(t.projectId);
-    if (!inspect(t, actual) || actual.review_status !== "draft" || actual.revision <= t.revision)
-      throw Error("站点未确认完整草稿，请刷新原作品");
-    this.complete(t);
+    };
+    return runDraft({record:t,platform:t.target,taskId:t.id,digest:pack.digest,rows:pack.rows,adapter,
+      persist:(phase,current)=>{
+        t.current=current;
+        if (phase==="saved" || phase==="read-only") this.complete(t);
+        else this.write(t,phase);
+      }});
   }
-
   complete(t) {
     this.grants.delete(t.id);
     t.current = null;
