@@ -1,0 +1,114 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID, createHash, randomBytes } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { official } = require('../scripts/academy-agent.cjs');
+const { connect, verify, matchOwner } = require('../scripts/lib/academy-owner.cjs');
+const sha=b=>createHash('sha256').update(b).digest('hex');
+
+function local(t){
+ const bundle=fs.mkdtempSync(path.join(os.tmpdir(),'hsxy-owner-'));
+ t.after(()=>fs.rmSync(bundle,{recursive:true,force:true}));
+ const slots=['egg','baby','juvenile','adult','ultimate','feeding','petting','bathing','evolution'];
+ const assets=slots.map(slot=>{
+  fs.writeFileSync(path.join(bundle,slot),slot);
+  return {slot,file:slot,bytes:slot.length,sha256:sha(slot),review:{state:'approved'}};
+ });
+ const m={kind:'hsxy-pet-publication',protocol:1,pet:{name:'Test',series:'mythology'},identity:'Offline fixture',assets};
+ fs.writeFileSync(path.join(bundle,'publication.json'),JSON.stringify(m));
+ const agreement={id:'pet-production-submission',version:'v1',paragraphs:['check rights']};
+ const caps={scopedAgentGrant:true,uploadQueue:'mysql',maxFileBytes:4096};
+ const registrationLegal={termsVersion:'t1',privacyVersion:'p1',termsPath:'/terms.html',privacyPath:'/privacy.html'};
+ const pass=randomBytes(10).toString('hex'), token='hsxy_pa_'+randomBytes(32).toString('base64url');
+ const bearer=randomBytes(32).toString('hex');
+ const authorGrant={id:sha(token),expiresAt:Date.now()+20000,scopes:['draft','status','submit','upload']};
+ const p={id:randomUUID(),name:m.pet.name,revision:1,state:'draft',assets:{}};
+ const calls=[];
+ let pause=true;
+ t.mock.method(globalThis,'fetch',async (url,opts={})=>{
+  const u=new URL(url), key=u.pathname.replace(/^\/api\/(?:pet-production\/)?/,'');
+  calls.push(key);
+  assert.equal(u.origin,official);
+  assert.ok(['manual','error'].includes(opts.redirect));
+  const send=data=>Response.json({code:0,data});
+  if(key==='health')return send({registrationLegal});
+  if(key==='capabilities')return send(caps);
+  if(key==='agreement')return send({...agreement,sha256:sha(JSON.stringify(agreement))});
+  if(key==='auth/login'){
+   const body=JSON.parse(opts.body);
+   assert.equal(body.password,pass);
+   assert.deepEqual(body.legalConsent,{accepted:true,termsVersion:'t1',privacyVersion:'p1'});
+   return send({token:bearer});
+  }
+  if(key.startsWith('owner/')||key==='asset'||key==='auth/logout'){
+   assert.equal(opts.headers.Authorization,'Bearer '+bearer);
+   if(key==='owner/list')return send({projects:calls.includes('agent/create')?[p]:[],grants:[authorGrant]});
+   if(key==='owner/grant')return send({...authorGrant,token});
+   if(key==='owner/detail')return send(p);
+   if(key==='asset'){
+    assert.equal(u.searchParams.get('projectId'),p.id);
+    const s=u.searchParams.get('slot');
+    return new Response(s,{headers:{'content-length':String(s.length)}});
+   }
+   return send({});
+  }
+  assert.equal(opts.headers.Authorization,'PetAgent '+token);
+  if(key==='upload'){
+   const slot=u.searchParams.get('ticketId');
+   assert.equal(opts.method,'PUT');
+   for await (const _ of opts.body) { /* drain the stream */ }
+   assert.equal(p.assets[slot],undefined);
+   p.assets[slot]={sha256:sha(slot)};
+   if(pause){pause=false;throw Error('lost ACK');}
+   return send({});
+  }
+  const body=JSON.parse(opts.body);
+  if(key==='agent/create'||key==='agent/status')return send(p);
+  if(key==='agent/progress')return send({});
+  if(key==='agent/reserve')return send({ticketId:body.slot,state:'ready'});
+  if(key==='agent/ticket')return send({ticketId:body.ticketId,state:'ready'});
+  if(key==='agent/submit'){
+   assert.equal(body.agreementSha256,sha(JSON.stringify(agreement)));
+   p.state='pending';
+   return send(p);
+  }
+  assert.fail('unhandled '+key);
+ });
+ const receipt=path.join(bundle,'local.json');
+ const options={bundle,receipt,source:'local test',confirm:async()=>true,
+  credentials:async()=>({username:'test',password:pass}),log:()=>{},seal:b=>Buffer.from(b).reverse()};
+ return {calls,p,options,pass,token,bearer};
+}
+test('No consent means no login, grant, upload or receipt',async t=>{
+ const {calls,options}=local(t);
+ await assert.rejects(()=>connect({...options,confirm:async()=>false}),/已取消/);
+ assert.deepEqual(calls,['capabilities','health','agreement']);
+ assert.equal(fs.existsSync(options.receipt),false);
+});
+test('One grant and project, lost acknowledgement resumes and nine protected originals verify',async t=>{
+ const {calls,options,p,pass,token,bearer}=local(t);
+ await assert.rejects(()=>connect(options),/lost ACK/);
+ const proof=await connect(options);
+ assert.equal(proof.id,p.id);assert.equal(proof.state,'pending');
+ assert.equal(proof.assets.length,9);
+ const check=await connect(options);
+ assert.equal(check.id,p.id);
+ for(const [action,count] of Object.entries({'owner/grant':1,'agent/create':1,upload:9,'agent/submit':1,'auth/logout':3,asset:18}))
+  assert.equal(calls.filter(k=>k===action).length,count,action);
+ for(const str of [pass,bearer,token]){
+  assert.ok(!JSON.stringify(proof).includes(str));
+  for(const f of fs.readdirSync(options.bundle).filter(n=>n.startsWith('local.json')))
+   assert.ok(!fs.readFileSync(path.join(options.bundle,f)).includes(str));
+ }
+});
+test('Foreign receipts, same-name uploads and bad asset evidence fail closed',async()=>{
+ const old={id:randomUUID(),name:'old',state:'pending'};
+ const list={projects:[old],grants:[]};
+ assert.throws(()=>matchOwner(list,null,'old','x'),/同名/);
+ assert.throws(()=>matchOwner(list,{origin:official,manifestSha256:'y'},'new','x'),/其他版本/);
+ assert.throws(()=>matchOwner(list,{origin:official,manifestSha256:'x',projectId:randomUUID()},'new','x'),/未匹配/);
+ await assert.rejects(()=>verify({id:old.id,manifest:{m:{pet:{name:old.name}},assets:[{slot:'egg',sha256:'x'}]},
+  call:async r=>r==='owner/list'?list:old}),/摘要不符/);
+});

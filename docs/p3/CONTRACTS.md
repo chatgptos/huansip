@@ -1,4 +1,6 @@
 # S1 · 现行接口
+
+P3-05 · 学院本人投稿。固定 ai.guogunag.com，GET /api/health 的 registrationLegal 和 GET /api/pet-production/agreement 均须有效。主账号明确同意后 POST /api/auth/login、Bearer 下 POST owner/list、owner/grant。新授权 24 小时，限 draft、upload、submit、status。原 PetAgent 程序按回执续传。必须取 owner/detail、owner/list 以及带鉴权的 asset 并逐项校验，发布状态不从本地作品或同名图推断。令牌不出现在命令参数、日志或普通回执。遇到同名、失效、回执不明或协议变动停在原稿。
 P3-05/06 的 `node scripts/studio.cjs class-pilot --source DIR [--out NEW.json]` 仅使用原二十图校验器、对应工作区的本地任务摘要和 Class 公开 GET /api/community-public/projects?page=N。请求不带本机作品或身份。输出 schema_version 1，包含候选、同名、重复来源、已存回执与待续传项。公开同名只能提示，不能作为本人投稿回执。无网络、分页不完整或冲突时不推荐新稿。仅写指定的新文件，无上传、授权、刷新私稿或审核动作。
 
 list 的每一项含 id、label、group。另有可选的 kind（directory、zip、images）和 chosen（本次所选来源中的内容）。仅用于显示与定位，不代表作者授权。Class 作品选择不会自动触发上传。
