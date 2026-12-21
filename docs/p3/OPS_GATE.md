@@ -1,5 +1,9 @@
 # S1.b · 给 Class 与 IMG 授权运维
 
+2026-12-21 · MySQL 统一已完成。学院只改投稿与审核 API。独立 IMG 仍为 **HOLD**，由 196 CLI 在原[运维交接](https://github.com/chatgptos/server-cluster-operations/blob/2b5ca70b5995e5cf19c2b10f17f0687cfa5f35f1/operations/P3-S1-CLASS-IMG.md)回填。青竹狸既有游戏清单 46 路、24 个不同内容，原站核对 5 图 4 视频。清单只读，不是上传任务。owner 和 agent 的私稿及受保护 asset 不进入 IMG。未触发同步，未验收生产增量。禁止用稿件 ID 或旧游戏 ID 当作新的生产同步回执。
+
+## 维护前记录
+
 **HOLD · [等 196 回复草稿 #1](https://github.com/chatgptos/server-cluster-operations/pull/1)**。以 1482369 为基础，当前[运维交接](https://github.com/chatgptos/server-cluster-operations/blob/2f3064d7ce21b8dce0c2506a6da17c44ed04d41a/operations/P3-S1-CLASS-IMG.md)及[实测日志](https://github.com/chatgptos/server-cluster-operations/blob/2f3064d7ce21b8dce0c2506a6da17c44ed04d41a/verification/P3-S1-CHANGELOG.md)已提交。生产未切换。MySQL 维护结束与运维单独同意缺一不可。先核实 47 入口、140 外层 ETag、单向触发链、挂载与单节点回退。确认前保持现有运行版本，禁止反向回灌、旧全量脚本和清理。Class 的私稿、审核、节点和普通用户验收各自留证。
 
 此前 [集群交接 f50e975](https://github.com/chatgptos/server-cluster-operations/blob/f50e97522af24ae3c54c6c552e1f72b09eec7c13/operations/P3-S1-CLASS-IMG.md) 记录了 196 只读核对，140、163 IMG 脚本同摘要，47 HTTPS 可读但 SSH 超时。rev 74 两次取样一致，存量哈希 60/60 通过。现行 304 后仍读覆盖层元数据，140 外层条件请求重复传清单。下方为早期记录。
