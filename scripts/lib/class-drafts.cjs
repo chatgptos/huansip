@@ -206,11 +206,13 @@ class ClassDrafts {
       const task = old || { id, target: "classroom", source: pack.id, digest: pack.digest,
         owner, via, fields, received: {}, marker: "huansip-" + randomUUID() };
       this.active = id;
+      // Keep the rc.2/3 create rejection across a second interruption or failed lookup.
+      if (old && !task.projectId) task.recheckCreate = true;
       task.quota = quota ?? null;
       task.httpStatus = null;
       task.error = null;
       this.write(task, "checking");
-      this.finished = this.transfer(task, pack).catch(error => {
+      this.finished = this.transfer(task, pack, body.expected).catch(error => {
         if (error.status === 401) this.forget();
         task.httpStatus = error.status || null;
         task.error = error.message;
@@ -225,8 +227,16 @@ class ClassDrafts {
     const release = this.lock();
     try {
       const task = this.read(id);
-      if (!task.projectId) throw Error("尚无作品号，请从原任务继续核对建稿回执");
-      if (await this.author(false) !== task.owner) throw Error("请使用原 Class 作者账号");
+      const author = await this.authorInfo(false);
+      if (author.owner !== task.owner || this.key(author.owner, task.digest) !== id)
+        throw Error("请使用原 Class 作者账号");
+      // No source scan, local checkpoint rewrite, or remote mutation on a missing ID.
+      if (!task.projectId) {
+        const check = await this.beforeCreate(task, author);
+        if (await this.author(false) !== task.owner) throw Error("请使用原 Class 作者账号");
+        return { ...this.status(id), preflight: { ...check, quota: author.quota ?? null,
+          canCreate: author.canCreate, checkedAt: now() } };
+      }
       const p = await this.api.detail(task.projectId);
       const verified = inspect(task, p);
       if (task.transfer) {
@@ -241,24 +251,68 @@ class ClassDrafts {
     } finally { release(); }
   }
 
-  async ensureProject(t) {
+  // Author-scoped GETs only. The result is advice, never a persistent permission.
+  async beforeCreate(t, author) {
+    const hold = message => ({ next: "hold", message });
+    if (!/^huansip-[a-f0-9-]{36}$/.test(t.marker) || t.transfer?.projectId ||
+        t.verifiedDraft?.projectId || Object.keys(t.received).length)
+      return hold("已有素材回执或原标记异常，请到 Class 核对原号");
+    let found, pages, total, sameName = false;
+    const ids = new Set();
+    const normalize = name => name.normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
+    const incomplete = "原稿列表不完整或分页已变化，请到 Class 核对，禁止重复创建";
+    for (let page = 1; page <= 10; page++) {
+      const list = await this.api.list(page);
+      if (page === 1) { pages = list?.pages; total = list?.total; }
+      if (!Number.isSafeInteger(pages) || pages < 1 || pages > 10 ||
+          list?.pages !== pages || list.total !== total || (list.page != null && list.page !== page) ||
+          !Array.isArray(list.items) || (pages > 1 && !list.items.length)) return hold(incomplete);
+      for (const p of list.items) {
+        if (!projectId.test(p?.id) || ids.has(p.id) || typeof p.name !== "string" || !normalize(p.name))
+          return hold(incomplete);
+        ids.add(p.id);
+        if (p.summary === t.marker) {
+          if (found || p.name !== t.fields.name) return hold("原稿标记不唯一或名称已改变，请到 Class 核对");
+          found = p;
+        } else if (normalize(p.name) === normalize(t.fields.name)) sameName = true;
+      }
+      if (page === pages) break;
+    }
+    if (total != null && total !== ids.size) return hold(incomplete);
+    if (sameName) return hold("已有其他同名作品，请到 Class 核对，禁止重复创建");
+    if (found) {
+      const p = await this.api.detail(found.id);
+      if (p?.id !== found.id || p.review_status !== "draft" || found.review_status !== "draft" ||
+          !Number.isSafeInteger(p.revision) || p.revision !== found.revision ||
+          p.draft?.summary !== t.marker || p.draft.name !== t.fields.name ||
+          p.live || p.has_public_version || ["published","preview"].includes(p.visibility) ||
+          Object.keys(p.draft.images || {}).length || Object.keys(p.draft.outfits?.academy || {}).length)
+        return hold("原稿已变化或有公开记录，停止写入，请到 Class 核对");
+      return {next: author.canCreate ? "resume" : "hold", projectId:p.id, revision:p.revision,
+        message: author.canCreate ? "已找到唯一原稿，继续时沿用此号" : "已找到原稿，当前账号没有创作权限"};
+    }
+    if (t.creating) return hold("创建结果待核对，未找到原标记，已阻止重复建稿");
+    if (!author.canCreate) return hold("当前账号没有创作权限，请核对 Class 主账号");
+    if (!Number.isSafeInteger(author.quota?.remaining)) return hold("作者额度未返回，请到 Class 创作中心核实");
+    if (author.quota.remaining < 1) return hold("Class 作者作品额度已满，请保留原任务");
+    return { next:"create", message:"未找到同名作品或原稿，继续将新建一份私人草稿" };
+  }
+
+  async ensureProject(t, expected) {
     if (t.projectId) return;
     let project;
-    if (t.creating) {
-      // Class has no create idempotency key. A lost response must never trigger a second POST.
-      for (let page = 1; page <= 10; page++) {
-        const list = await this.api.list(page);
-        if (!Number.isSafeInteger(list.pages) || list.pages > 10 || !Array.isArray(list.items))
-          throw Error("原稿列表不完整，请到 Class 核对，禁止重复创建");
-        for (const p of list.items) {
-          if (p.summary !== t.marker) continue;
-          if (project || p.name !== t.fields.name) throw Error("原稿标记不唯一或名称已改变，请到 Class 核对");
-          project = p;
-        }
-        if (page >= list.pages) break;
-      }
-      if (!project) throw Error("创建结果待核对，未找到原标记，已阻止重复建稿");
-    } else {
+    if (t.creating || t.recheckCreate) {
+      const check = await this.beforeCreate(t, {canCreate:true, quota:t.quota});
+      if (check.next === "hold") throw Error(check.message);
+      if (expected && (check.next !== expected.next || check.projectId !== expected.projectId ||
+          check.revision !== expected.revision)) throw Error("原稿状态已变化，请重新核对后再继续");
+      if (check.next === "resume") project = {id:check.projectId, revision:check.revision, review_status:"draft"};
+      // The browser can switch accounts during a multi-page lookup.
+      const current = await this.authorInfo();
+      if (current.owner !== t.owner) throw Error("请使用原 Class 作者账号");
+      if (!project && !(current.quota?.remaining > 0)) throw Error("作者额度变化，请重新核对");
+    }
+    if (!project) {
       if (t.quota?.remaining === 0)
         throw Object.assign(Error("Class 作者作品额度已满，请核对作者后台后从原任务继续"), {status:422});
       t.creating = true;
@@ -277,12 +331,12 @@ class ClassDrafts {
     this.write(t, "checking");
   }
 
-  async transfer(t, pack) {
+  async transfer(t, pack, expected) {
     const service = this;
     let saved;
     const adapter = {
       async open() {
-        await service.ensureProject(t);
+        await service.ensureProject(t, expected);
         const p = await service.api.detail(t.projectId);
         if (inspect(t, p)) {
           saved = p;

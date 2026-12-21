@@ -25,7 +25,7 @@ function fixture(t) {
       if (this.lostCreate) throw Error("lost POST");
       return this.p;
     },
-    async list() { return { items: [this.p], pages: 1 }; },
+    async list() { return { items: this.p ? [this.p] : [], pages: 1 }; },
     async detail(id) { assert.equal(id, this.p.id); return this.p; },
     async upload(id, row) {
       assert.equal(id, this.p.id);
@@ -36,7 +36,7 @@ function fixture(t) {
     async save(id, draft) {
       this.saves++;
       assert.equal(draft.license_accepted, false);
-      assert.equal(draft.revision, 1);
+      assert.equal(draft.revision, this.p.revision);
       assert.equal(Object.keys(draft.images).length, 10);
       assert.equal(Object.keys(draft.outfits.academy).length, 10);
       this.p.draft = draft;
@@ -105,6 +105,65 @@ test("zero author allowance stops new drafts but allows original ID recovery and
   assert.equal(s.status(job.task).state,"saved");
   assert.equal(api.creates,1);
   assert.equal(api.uploads.length,20);
+});
+
+test("422 read-only preflight checks author, allowance and name without opening files or writing checkpoints", async t => {
+  const {api,open,body}=fixture(t);
+  let create=api.create;
+  api.create=async()=>{ throw Object.assign(Error("Class HTTP 422"),{status:422}); };
+  const s=await open(), {task}=await s.start(body);
+  await s.finished;
+  api.create=create;
+  const file=s.file(task), original=fs.readFileSync(file);
+  const validate=s.source.validate;
+  s.source.validate=()=>assert.fail("no local image reads");
+  const probe=async()=> (await s.dispatch("refresh",{task},"cli")).preflight;
+  assert.equal((await probe()).next,"hold");
+  api.identify=async()=>({owner:api.owner,canCreate:true,quota:{remaining:api.remaining}});
+  api.remaining=0;
+  assert.match((await probe()).message,/已满/);
+  api.remaining=10;
+  assert.equal((await probe()).next,"create");
+  api.list=async()=>({page:1,pages:1,total:2,items:[]});
+  assert.match((await probe()).message,/不完整/);
+  api.list=async()=>({page:1,pages:1,total:1,items:[{id:"b".repeat(32),name:"测 试"}]});
+  assert.match((await probe()).message,/同名/);
+  api.owner="other";
+  await assert.rejects(probe(),/身份已改变/);
+  assert.deepEqual(fs.readFileSync(file),original);
+  assert.equal(api.creates+api.uploads.length+api.saves,0);
+  s.source.validate=validate;
+  api.owner="account-1";
+  await s.connect();
+  await s.start({task});await s.finished;
+  assert.match(s.status(task).error,/同名/);
+  assert.equal(api.creates,0);
+  api.list=async()=>({page:1,pages:1,total:0,items:[]});
+  await s.start({task});await s.finished;
+  assert.equal(api.creates,1);
+  assert.equal(s.status(task).confirmed,20);
+});
+
+test("lost reply can be inspected at zero allowance without binding an ID or changing the intended action", async t => {
+  const {api,open,body}=fixture(t);
+  api.lostCreate=true;
+  const s=await open(),{task}=await s.start(body);await s.finished;
+  api.identify=async()=>({owner:api.owner,canCreate:true,quota:{remaining:0}});
+  const before=fs.readFileSync(s.file(task));
+  const {preflight}=await s.refresh({task});
+  assert.equal(preflight.next,"resume");
+  assert.equal(preflight.projectId,api.p.id);
+  assert.deepEqual(fs.readFileSync(s.file(task)),before);
+  api.p.live=true;
+  assert.equal((await s.refresh({task})).preflight.next,"hold");
+  api.p.live=false;
+  api.p.revision++;
+  await s.start({task,expected:preflight});await s.finished;
+  assert.match(s.status(task).error,/重新核对/);
+  assert.equal(api.uploads.length,0);
+  await s.start({task,expected:(await s.refresh({task})).preflight});await s.finished;
+  assert.equal(api.creates,1);
+  assert.equal(s.status(task).state,"saved");
 });
 
 test("Class refuses an empty revision of a previously public project even with the same marker", async t => {

@@ -11,7 +11,8 @@ async function main() {
   const home=fs.mkdtempSync(path.join(os.tmpdir(),"huansip-s1-"));
   const entry=path.join(root,"scripts/studio.cjs");
   const cli=(...args)=>JSON.parse(execFileSync(process.execPath,[entry,...args,"--workspace",home],{windowsHide:true,encoding:"utf8"}));
-  const child=fork(entry,["serve","--port","0","--workspace",home],{silent:true,windowsHide:true,execArgv:["--require",require.resolve("./class-offline.cjs")]});
+  const child=fork(entry,["serve","--port","0","--workspace",home],{silent:true,windowsHide:true,
+    env:{...process.env,S1_TEST_422:"1"},execArgv:["--require",require.resolve("./class-offline.cjs")]});
   let browser;
   try {
     const [{url}]=await once(child,"message",{signal:AbortSignal.timeout(25000)});
@@ -28,7 +29,12 @@ async function main() {
     p.setDefaultTimeout(16000);
     const errors=[];
     p.on("pageerror",e=>errors.push(e.message));
-    p.on("dialog",d=>d.accept());
+    let dismissNext = false;
+    p.on("dialog", d => {
+      if (!dismissNext) return d.accept();
+      dismissNext = false;
+      return d.dismiss();
+    });
     await p.route("**/*",r=>r.request().url().startsWith(url+"/")?r.continue():r.abort());
     await p.goto(url+"/#view=drafts");
     await p.waitForSelector("#class-pet option",{state:"attached"});
@@ -78,7 +84,24 @@ async function main() {
       if(!i){
         await snap("01-preview-1366");
         await p.click("#class-upload");
+        await p.getByText(/Class HTTP 422/).first().waitFor();
+        const [failed]=cli("class-status");
+        const original=fs.readFileSync(path.join(home,"class-drafts",failed.task+".json"));
+        assert.equal(failed.confirmed,0);
+        assert.equal((await run("refresh",{task:failed.task})).preflight.next,"create");
+        await p.setViewportSize({width:390,height:844});
+        await p.getByRole("button",{name:"核对额度与原稿"}).click();
+        const resume=p.getByRole("button",{name:"新建并保存私稿"});
+        await resume.waitFor();
+        await p.getByText(/只读核对，未上传/).waitFor();
+        await snap("01-recheck-390");
+        dismissNext = true;
+        await resume.click();
+        assert.equal(dismissNext,false);
+        assert.deepEqual(fs.readFileSync(path.join(home,"class-drafts",failed.task+".json")),original);
+        await resume.click();
         await p.getByText(/20 张映射一致/).first().waitFor();
+        await p.setViewportSize({width:1366,height:768});
       }else{
         await p.click("#class-grant");
         await p.getByText(/已允许 CLI/).waitFor();

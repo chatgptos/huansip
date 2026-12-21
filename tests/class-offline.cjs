@@ -7,11 +7,19 @@ const assert = require("node:assert/strict");
 const projects = new Map();
 const base = "/developer/community/projects";
 let stopped = false;
+let rejected = false;
 ClassSession.prototype.open = async () => { throw Error("offline test"); };
 ClassSession.prototype.request = async function (route, method = "GET", body) {
   if (route === "/auth/me") return { user: { id: "test", username: "offline" } };
-  if (route === "/developer/community/self") return { can_create: true, contribution: { projects: projects.size } };
+  if (route === "/developer/community/self") return { can_create: true, contribution: { projects: projects.size },
+    ...(rejected ? {project_limit: 10} : {}) };
+  if (route === base+"?page=1" && method === "GET") return {page:1,pages:1,total:projects.size,
+    items:Array.from(projects.values(),p=>({id:p.id,revision:p.revision,review_status:p.review_status,...p.draft}))};
   if (route === base && method === "POST") {
+    if (!rejected && process.env.S1_TEST_422 === "1") {
+      rejected = true;
+      throw Object.assign(Error("离线演练 · Class HTTP 422"), {status:422});
+    }
     const id = sha("local-test-" + projects.size).slice(0, 32);
     const p = { id, draft: { ...body, images: {}, outfits: { academy: {} } }, review_status: "draft",
       visibility: "hidden", revision: 1, uploads: 0 };

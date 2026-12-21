@@ -81,6 +81,8 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     <dialog id="class-zoom"><header><h2></h2><button aria-label="关闭预览">×</button></header><img alt="原图预览"></dialog>`;
   const form = $("#class-meta"), select = $("#class-pet");
   let pack, account, initialized = false, working = false, polling, granted = false;
+  let supportsPreflight = false;
+  const checks = new Map();
   const stateLabels = { checking:"核对原稿", creating:"创建草稿", uploading:"上传图片", saving:"保存映射",
     verifying:"回读作品", saved:"已核对", failed:"未完成", interrupted:"等待恢复" };
   const review = { draft:"草稿", rejected:"已退回", pending:"待审核", preview:"预约预览",
@@ -164,6 +166,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     loginTimer = null;
     loginAttempt++;
     account = null;
+    checks.clear();
     granted = false;
     $("#class-identity").textContent = "尚未连接 Class";
     $("#session-info").textContent = text;
@@ -175,11 +178,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       if (attempt !== loginAttempt) return;
       account = { ...next, since: Date.now() };
       $("#class-identity").textContent = "Class · " + account.account;
-      $("#session-info").textContent = account.canCreate
-        ? "已连接 · 请保留登录窗口" + (account.quota
-          ? " · 作品 " + account.quota.used + " / " + account.quota.limit + " · 可新建 " + account.quota.remaining + " 份"
-          : (Number.isInteger(account.projects) ? " · 已有 " + account.projects + " 份作品" : "") + " · 额度未返回，请核对 Class 创作中心")
-        : "已登录，需在 Class 使用已开通开发协作的主账号。";
+      showAllowance();
       $("#class-hint").textContent = "";
       buttons();
     } catch (e) {
@@ -190,6 +189,13 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       }
       forget(e.message);
     }
+  }
+  function showAllowance() {
+    $("#session-info").textContent = account.canCreate
+      ? "已连接 · 请保留登录窗口" + (account.quota
+        ? " · 作品 " + account.quota.used + " / " + account.quota.limit + " · 可新建 " + account.quota.remaining + " 份"
+        : (Number.isInteger(account.projects) ? " · 已有 " + account.projects + " 份作品" : "") + " · 额度未返回，请核对 Class 创作中心")
+      : "已登录，需在 Class 使用已开通开发协作的主账号。";
   }
   click("#class-login", async () => {
     forget("请在即将打开的 Class 窗口登录。");
@@ -422,15 +428,44 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
         " · 上线 " + (t.remote.live === true ? "站点已标记" : t.remote.live === false ? "未上线" : "待确认") +
         " · 节点待运维核验 · 普通用户试用待核验"));
       if (t.error) card.append(el("p", t.error, { class: "draft-error" }));
+      const noId = !t.projectId && supportsPreflight;
+      const check = noId && checks.get(t.task)?.updatedAt === t.updatedAt ? checks.get(t.task).preflight : null;
+      if (check) {
+        const when = new Date(check.checkedAt).toLocaleTimeString();
+        const note = el("div", null, { class: "draft-check" + (check.next === "hold" ? " hold" : "") });
+        note.append(el("strong", check.message), el("div", when + " · 只读核对，未上传" +
+          (check.quota ? " · 剩余 " + check.quota.remaining + " 份" : " · 额度未知")));
+        if (check.projectId) note.append(el("div", "核对到的草稿 ID  " + check.projectId));
+        card.append(note);
+      }
       function action(text, method) {
         const btn = el("button", text);
         btn.onclick = () => run(async () => {
-          await call(method, { task: t.task });
+          if (noId && !account) throw Error("请先在工作台连接 Class 账号");
+          const input = { task: t.task };
+          if (noId && method === "resume") {
+            if (checks.get(t.task)?.preflight !== check) throw Error("请重新核对原任务");
+            if (!confirm(t.name + " · " + check.message + "。将重新核对并上传素材，仅保存私稿，不送审。继续吗？")) return;
+            input.expected = { next: check.next, projectId: check.projectId, revision: check.revision };
+          }
+          checks.delete(t.task);
+          const result = await call(method, input);
+          if (result.preflight && account) {
+            checks.set(t.task, result);
+            account.quota = result.preflight.quota;
+            account.projects = account.quota?.used;
+            account.canCreate = result.preflight.canCreate;
+            showAllowance();
+          }
           await tasks();
         }, btn);
         line.append(btn);
       }
-      if (["failed", "interrupted"].includes(t.state)) action("从断点继续", "resume");
+      if (["failed", "interrupted"].includes(t.state)) {
+        if (noId) action("核对额度与原稿", "refresh");
+        if (!noId || (check && check.next !== "hold"))
+          action(check?.next === "create" ? "新建并保存私稿" : "从断点继续", "resume");
+      }
       if (t.projectId && ["failed", "interrupted", "saved"].includes(t.state)) action("回读状态", "refresh");
       panel.append(card);
     }
@@ -448,6 +483,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     if (!initialized) {
       // A running single-draft server may still serve the updated assets from disk.
       const health = await api("/api/health");
+      supportsPreflight = health.capabilities?.classPreflight === 1;
       const batchesAvailable = health.capabilities?.classBatches === 1;
       $("#batch-area").hidden = !batchesAvailable;
       $("#single-service").hidden = batchesAvailable;
