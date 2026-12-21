@@ -122,6 +122,46 @@ async function run() {
       report.versions.push({local:published.version,slots:j.assets.length,manifest:hash(manifest),relative:path.relative(output,result.path)});
     }
     assert.equal(project().publications.length,2);
+    phase="academy-preflight";
+    const editionHash=hash(path.join(home,"projects",id,"project.json"));
+    await page.click("#draft-center");
+    await page.selectOption("#publish-platform","academy");
+    await button("核对投稿素材").click();
+    await page.getByText("九项核对通过",{exact:true}).waitFor();
+    const check=page.locator(".edition-check");
+    assert.equal(await check.locator(".edition-item").count(),9);
+    await page.waitForFunction(()=>[...document.querySelectorAll(".edition-item img")].filter(i=>i.naturalWidth).length===5);
+    assert.ok((await check.textContent()).includes(report.versions[1].manifest));
+    await page.setViewportSize({width:1366,height:768});
+    await snap("academy-preflight-1366");
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await snap("academy-preflight-390");
+    // File matching is local to the browser. These in-memory fixtures never
+    // become checkpoints or live platform IDs, and are not included in screenshots.
+    const proof={id:require("node:crypto").randomUUID(),origin:"https://ai.guogunag.com",revision:1,state:"draft",
+      ownerDetail:true,ownerList:true,manifestSha256:report.versions[1].manifest,checkedAt:new Date().toISOString(),
+      assets:chosen.map(({slot,bytes,sha256})=>({slot,bytes,sha256}))};
+    const requests=[];
+    page.on("request",r=>{if(r.method()!=="GET")requests.push(r.method());});
+    const compare=async(value,pattern)=>{
+      await check.locator('input[type=file]').setInputFiles({name:"fixture.json",mimeType:"application/json",
+        buffer:Buffer.from(JSON.stringify(value))});
+      await check.getByRole("status").filter({hasText:pattern}).waitFor();
+    };
+    await compare(proof,/版本与九项素材一致/);
+    await compare({...proof,manifestSha256:report.versions[0].manifest},/无法匹配/);
+    assert(!(await check.textContent()).includes(proof.id));
+    await compare({...proof,manifestSha256:undefined},/缺少版本摘要/);
+    await compare({...proof,assets:proof.assets.slice(1)},/无法匹配/);
+    const partial={origin:proof.origin,projectId:proof.id,manifestSha256:proof.manifestSha256,requestId:"test-task",
+      transfer:{version:1,platform:"academy",taskId:"test-task",total:9,digest:proof.manifestSha256,
+        projectId:proof.id,confirmed:{adult:proof.assets[0].sha256}}};
+    await compare(partial,/本地断点/);
+    await compare({...partial,origin:"https://example.invalid"},/无法匹配/);
+    assert.deepEqual(requests,[]);
+    assert.equal(hash(path.join(home,"projects",id,"project.json")),editionHash);
+    console.log("S1 Academy edition, desktop + mobile, proof and checkpoint files checked offline");
     assert.equal(hash(source),before);
     for(const a of chosen)assert.equal(hash(a.file),a.sha256);
     for(const v of report.versions)assert.equal(hash(path.join(output,v.relative,"publication.json")),v.manifest);

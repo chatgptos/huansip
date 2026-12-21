@@ -7,6 +7,8 @@ const {createBridge}=require('./bridge.cjs');
   const initial=await bridge.status();assert.deepEqual(initial.projects,[]);assert.equal(initial.targets.classroom.videos,0);checks.push('isolated workspace and honest target capabilities');
   const project=await bridge.run('create',{data:JSON.stringify({id:'harness-test-pet',name:'测试角色',identity:'原创青绿色小鹿，耳尖带星形斑点和圆润白色蹄子。'})});
   assert.equal(project.jobs.length,9);checks.push('real authoring project and nine prompts');
+  const checked=await bridge.run('academy-check',{projectId:project.id});
+  assert.equal(checked.rows.length,9);assert.equal(checked.ready,false);checks.push('offline Academy preflight');
   const claim=await bridge.run('work',{data:JSON.stringify({worker:'local-test',projectId:project.id})});
   assert.equal(claim.state,'claimed');assert.equal(claim.job.slot,'adult');
   const ownership={workerId:claim.workerId,lease:claim.lease};

@@ -97,6 +97,11 @@ def gather(commit, dependency):
               "lockSha256":sha(files["package-lock.json"]),"playwrightCore":dep["version"],
               "node":package["engines"]["node"],"classDrafts":1,"academyPackage":1,
               "productionRelease":False,"workspaceIncluded":False}
+    if b"academyCheck:1" in files["scripts/studio.cjs"]:
+        check("scripts/lib/academy-check.cjs" in files, "Missing local Academy preflight")
+        manifest["academyCheck"]=1
+    if b"classPreflight:1" in files["scripts/studio.cjs"]:
+        manifest["classPreflight"]=1
     files["release.json"]=dump(manifest)
     files["FILES.sha256"]="".join(f"{sha(b)}  {f}\n" for f,b in sorted(files.items())).encode()
     return manifest, files

@@ -94,6 +94,8 @@ test('One grant and project, lost acknowledgement resumes and nine protected ori
  assert.equal(proof.id,p.id);assert.equal(proof.state,'draft');
  assert.equal(proof.assets.length,9);
  const record=JSON.parse(fs.readFileSync(options.receipt));
+ assert.equal(proof.manifestSha256,record.manifestSha256);
+ assert.equal(proof.manifestSha256,sha(fs.readFileSync(path.join(options.bundle,"publication.json"))));
  assert.equal(record.transfer.platform,'academy');
  assert.equal(record.transfer.taskId,record.requestId);
  assert.equal(record.transfer.digest,record.manifestSha256);

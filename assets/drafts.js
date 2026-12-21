@@ -382,15 +382,127 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
       await batchStatus(id);
     });
   }
-  function academy() {
+  // Parse the owner's chosen file in this window only. Never POST, log, or store
+  // a receipt, and never treat an offline comparison as live platform evidence.
+  function compareReceipt(report, proof) {
+    const reject = () => { throw Error("回执与本机版本不一致或格式不完整，请核对原导出包和本人回执。"); };
+    const isProof = proof?.ownerDetail === true && proof.ownerList === true;
+    const id = isProof ? proof.id : proof?.projectId;
+    if (!report.ready || proof?.origin !== report.origin || proof.token || proof.password ||
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) reject();
+    const unbound = isProof && !Object.hasOwn(proof,"manifestSha256");
+    if (!unbound && proof.manifestSha256 !== report.manifestSha256) reject();
+    if (!isProof) {
+      const t = proof.transfer;
+      if (t?.platform !== "academy" || t.version !== 1 || t.total !== 9 || t.taskId !== proof.requestId ||
+          !t.taskId || t.digest !== report.manifestSha256 || t.projectId !== id ||
+          !t.confirmed || typeof t.confirmed !== "object" || Array.isArray(t.confirmed)) reject();
+      const known = Object.entries(t.confirmed);
+      if (known.some(([slot, hash])=>!report.rows.some(r=>r.slot === slot && r.sha256 === hash))) reject();
+      return ["本地断点 · " + known.length + " / 9 项已记录", "断点作品号 " + id,
+        "请使用原授权和原回执续传。断点不能证明审核或上线。"];
+    }
+    const states = {draft:"私人草稿", pending:"待审核", approved:"审核通过", rejected:"已退回"};
+    if (!Array.isArray(proof.assets) || proof.assets.length !== 9 ||
+        !Number.isSafeInteger(proof.revision) || proof.revision < 0 ||
+        typeof proof.checkedAt !== "string" || !Number.isFinite(Date.parse(proof.checkedAt)) ||
+        !Object.hasOwn(states,proof.state)) reject();
+    for (const row of report.rows) {
+      const a = proof.assets.find(item => item.slot === row.slot);
+      if (a?.sha256 !== row.sha256 || a.bytes !== row.bytes) reject();
+    }
+    return [unbound ? "旧回执 · 九项素材一致，缺少版本摘要" : "本人回执 · 版本与九项素材一致",
+      "回执作品号 " + id + " · 修订 " + proof.revision,
+      new Date(proof.checkedAt).toLocaleString() + " 文件记录为" + states[proof.state] + "。当前状态、公开和领养仍需到学院核实。"];
+  }
+
+  function renderCheck(panel, project, report) {
+    const ready = report.ready;
+    const title = report.localVersion ? "本机 R" + report.localVersion : "制作中";
+    const summary = el("div", null, {class:"edition-summary"});
+    summary.append(el("strong",title + " · 形态 " + report.images + "/5 · 视频 " + report.videos + "/4"),
+      el("span", ready ? "九项核对通过" : "待补齐或核实", {class:ready ? "badge good" : "badge"}));
+    panel.replaceChildren(summary);
+    const states = {ok:"一致", missing:"未收录", pending:"待本地审核", rejected:"需返工",
+      size:"大小异常", changed:"摘要变化", unreadable:"文件不可读"};
+    for (const kind of ["image","video"]) {
+      const grid = el("div", null, {class:"edition-grid "+kind});
+      for (const r of report.rows.filter(slot=>slot.kind===kind)) {
+        const ok = r.state === "ok";
+        const item = el("div",null,{class:ok ? "edition-item" : "edition-item missing"});
+        if (kind === "image" && ok)
+          item.append(el("img",null,{src:"/media/"+project.id+"/"+r.assetId,alt:r.label}));
+        item.append(el("strong",r.label),el("span",ok ? (r.bytes/1048576).toFixed(2)+" MiB" : states[r.state]));
+        if (ok) item.append(el("code", r.sha256.slice(0,8), {title:"SHA-256 "+r.sha256}));
+        grid.append(item);
+      }
+      panel.append(grid);
+    }
+    if (report.newer) panel.append(el("p","有新素材尚未入库。本次核对锁定在已有版本。"));
+    if (!ready) {
+      panel.append(el("p",report.images===5 && report.videos<4
+        ? "图片版可以保留在本机。补齐四段视频并审核，保存新的本机版本后再核对。"
+        : "请在制作与审核中核对缺项、重复或异常文件，保存完整的本机版本后再核对。"));
+      return;
+    }
+    const info = el("details",null,{class:"edition-digest"});
+    info.append(el("summary","查看完整 SHA-256"),el("code","清单 "+report.manifestSha256));
+    for (const r of report.rows) info.append(el("code",r.label+" "+r.sha256));
+    const picker = el("input",null,{type:"file",accept:".json",hidden:"", "aria-label":"学院断点或本人回执文件"});
+    const choose = el("button","选择本机回执核对",{type:"button"});
+    const notice = el("div",null,{role:"status",class:"muted"});
+    panel.append(info,el("p","本次只核对本机文件。首次投稿会另建私人草稿并占用名额。已有草稿请沿用原号，不会自动送审或改动原领养入口。"),
+      choose,picker,el("div","可选原任务断点或 .verified 回执 JSON。仅在本机比对，请勿选择授权文件。",{class:"muted"}),notice);
+    choose.onclick = () => picker.click();
+    picker.onchange = async () => {
+      const file = picker.files[0];
+      if (!file) return;
+      choose.disabled = true;
+      notice.replaceChildren();
+      try {
+        if (!/\.json$/i.test(file.name) || file.size > 65536) throw Error();
+        const proof = JSON.parse(await file.text());
+        const result = compareReceipt(report,proof);
+        notice.className="draft-check";
+        notice.append(el("strong",result[0]),el("div",result[1]),el("div",result[2]));
+      } catch {
+        notice.className="draft-check hold";
+        notice.textContent="无法匹配此回执。请选择同一学院作品版本的原始 JSON，核实站点、文件和摘要。";
+      } finally { picker.value=""; choose.disabled=false; }
+    };
+  }
+
+  async function academy() {
     const panel = $("#academy-projects");
     panel.replaceChildren();
+    const health = await api("/api/health");
     for (const p of projects().filter(p => !p.target || p.target === "academy")) {
       const card = el("article", null, { class: "surface" });
       const row = el("div", null, { class: "class-line" });
       const open = el("button", "查看制作与审核");
       open.onclick = () => openProject(p.id);
-      row.append(el("strong", p.name + " · 已审核 " + p.progress.completedSlots + "/9" + (p.published?.mediaMode === "image-first" ? " · 本机图片版" : "")), open);
+      row.append(el("strong", p.name + " · 本机已审 " + p.progress.completedSlots + "/9" + (p.status === "published" && p.published?.mediaMode === "image-first" ? " · 图片版" : "")), open);
+      const local = el("section",null,{class:"edition-check",hidden:"","aria-label":p.name+" 本机核对"});
+      if (health.capabilities?.academyCheck === 1) {
+        const inspect = el("button","核对投稿素材",{type:"button","aria-expanded":"false"});
+        inspect.onclick = () => run(async()=>{
+          if (!local.hidden) {
+            local.hidden=true;
+            local.replaceChildren();
+            inspect.textContent="核对投稿素材";
+            inspect.setAttribute("aria-expanded","false");
+            return;
+          }
+          inspect.textContent="正在核对…";
+          try {
+            const result=await api("/api/projects/"+p.id+"/academycheck",{revision:p.revision});
+            renderCheck(local,p,result);
+            local.hidden=false;
+            inspect.setAttribute("aria-expanded","true");
+          } finally { inspect.textContent=local.hidden ? "核对投稿素材" : "收起核对"; }
+        },inspect);
+        row.append(inspect);
+      }
       if (p.status === "published") {
         const download = el("button", "导出学院素材包", { class: "primary" });
         download.onclick = () => run(async () => {
@@ -399,7 +511,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
         }, download);
         row.append(download);
       }
-      card.append(row, el("p", "本机项目 " + p.id + (p.published ? " · 本机版本 " + p.published.version : " · 制作中")));
+      card.append(row, el("p", "本机项目 " + p.id + (p.status==="published" && p.published ? " · 本机版本 " + p.published.version : " · 制作中")),local);
       panel.append(card);
     }
     if (!panel.childElementCount) panel.append(el("p", "当前工作区还没有学院作品。", { class: "empty" }));

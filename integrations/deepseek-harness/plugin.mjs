@@ -15,6 +15,8 @@ export function apply(ctx,config){
     {brief:field('JSON对象，含id、name、identity，可含style/palette/quality。')},(a,s)=>workbench.run('create',{data:a.brief},s));
   add('pet_project_inspect','读取项目提示词、产物、原平台任务与待审状态。',
     {projectId:field('本地项目ID')},(a,s)=>workbench.run('show',a,s));
+  add('pet_academy_check','只核对学院本机五形态、四视频和导出清单摘要。无授权、上传或送审。',
+    {projectId:field('本地项目ID')},(a,s)=>workbench.run('academy-check',a,s));
   add('pet_task_claim','自动领取一个可执行任务。断点继续须提供原workerId和lease；不得重新付费生成在途或成功任务。',
     {data:field('JSON对象：worker，以及可选projectId、kind、workerId、lease。')},(a,s)=>workbench.run('work',a,s));
   add('pet_task_update','更新AI状态/原平台任务回执。operation只支持heartbeat、record、finish，不提供审核或生产部署。',

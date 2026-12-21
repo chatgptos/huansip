@@ -48,6 +48,7 @@ node scripts/studio.cjs attach --id ID --file ARTIFACT --json '{"kind":"image","
 node scripts/studio.cjs review --id ID --input review.json
 node scripts/studio.cjs publish --id ID | unpublish --id ID
 node scripts/studio.cjs export --id ID --out EMPTY_DIR
+node scripts/studio.cjs academy-check --id ID  (只核对本机九项与版本摘要)
 node scripts/studio.cjs doctor | account --provider superdesign [--open]
 所有操作可用 --workspace DIR。上架仅写本地作品库；生产部署另行授权。`);
   process.exit(0);
@@ -114,6 +115,12 @@ if (cmd === "class-pilot") {
         e.code ? "请核对目录、文件名及读写权限" : e.message);
       process.exitCode=1;
     });
+  return;
+}
+if (cmd === "academy-check" && (!fs.existsSync(path.join(home,"studio.json")) ||
+    !fs.existsSync(path.join(home,"projects")))) {
+  console.error("未找到原工作区，请核对 --workspace，未创建新库。");
+  process.exitCode = 1;
   return;
 }
 const store = new Studio(home),
@@ -321,6 +328,12 @@ async function serve() {
           if (fs.existsSync(temp)) fs.unlinkSync(temp);
         }
       }
+      const preflight = /^\/api\/projects\/([a-z0-9-]+)\/academycheck$/.exec(route);
+      if (req.method === "POST" && preflight) {
+        const {revision} = await readBody(req, 1024);
+        if (!Number.isSafeInteger(revision)) fail("请刷新本机作品版本");
+        return json(res, 200, await require("./lib/academy-check.cjs").checkEdition(store, preflight[1], revision));
+      }
       if (req.method === "POST" && route === "/api/projects")
         return json(res, 201, store.status(store.create(await readBody(req))));
       const action =
@@ -344,7 +357,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",
@@ -390,6 +403,7 @@ async function serve() {
 }
 (async () => {
   if (cmd === "serve") return serve();
+  if (cmd === "academy-check") return out(await require("./lib/academy-check.cjs").checkEdition(store, id));
   if (cmd.startsWith("class-")) {
     const { runClass } = require("./lib/class-cli.cjs");
     return out(await runClass(home, cmd.slice(6), {

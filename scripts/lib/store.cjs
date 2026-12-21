@@ -391,6 +391,13 @@ class Studio {
       return { type: "unpublished-local", note: text(input.note, 500) };
     });
   }
+  publishedAssets(p) {
+    return p.published.assetIds.map(id => {
+      const a = p.assets.find(item => item.id === id);
+      if (!a) fail("本机版本引用的素材缺失，请核对原作品", 409);
+      return {...a};
+    });
+  }
   export(id, out) {
     const p = this.read(id);
     if (p.status !== "published" || !p.published) fail("请先完成审核并上架到本地作品库", 409);
@@ -398,7 +405,7 @@ class Studio {
     if (fs.existsSync(target) && fs.readdirSync(target).length)
       fail("导出目录须为空，避免覆盖已有产物", 409);
     fs.mkdirSync(target, { recursive: true });
-    const assets = p.published.assetIds.map((id) => ({...p.assets.find((a) => a.id === id)}));
+    const assets = this.publishedAssets(p);
     for (const a of assets) {
       const src = this.assetFile(p, a);
       if (media.sha(fs.readFileSync(src)) !== a.sha256) fail("已审素材摘要变化", 409);
@@ -414,6 +421,12 @@ class Studio {
       for(const a of assets) {const [set,n]=a.slot.split("-");(set==="base"?images:academy)[n]=a.file;}
       fs.writeFileSync(path.join(target,"project.json"),JSON.stringify({version:1,name:p.name,summary:p.summary||p.identity.slice(0,180),author_name:p.author_name||"原创宠物制作",source_note:p.source_note||"huansip本地制作台；工具来源与提示词见publication.json；待站点逐作品许可与审核",images,outfits:{academy}},null,2)+"\n",{flag:"wx"});
     }
+    const {manifest, bytes} = this.publicationRecord(p, assets);
+    fs.writeFileSync(path.join(target, "publication.json"), bytes, {flag:"wx"});
+    return { path: target, manifest, files: assets.length + (p.target === 'classroom' ? 2 : 1) };
+  }
+  // The preflight and the exported publication must hash exactly the same bytes.
+  publicationRecord(p, assets) {
     const manifest = {
       kind: p.target === "classroom" ? "classroom-pet-publication" : "hsxy-pet-publication",
       target: p.target || "academy",
@@ -437,12 +450,7 @@ class Studio {
       assets,
       jobLedger: p.jobs.map(({ lease, ...j }) => j),
     };
-    fs.writeFileSync(
-      path.join(target, "publication.json"),
-      JSON.stringify(manifest, null, 2) + "\n",
-      { flag: "wx" },
-    );
-    return { path: target, manifest, files: assets.length + (p.target === 'classroom' ? 2 : 1) };
+    return {manifest, bytes:Buffer.from(JSON.stringify(manifest, null, 2) + "\n")};
   }
 }
 module.exports = { Studio, fail, idOK };

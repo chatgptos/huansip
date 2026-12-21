@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const classCommands = ['list','validate','start','status','refresh','retry','resume','batchstart','batchstatus'].map(a=>'class-'+a);
-const operations=new Set([...classCommands,'list','activity','show','create','work','heartbeat','record','finish','upload']);
+const operations=new Set([...classCommands,'academy-check','list','activity','show','create','work','heartbeat','record','finish','upload']);
 function object(value){
   if(typeof value!=='string'||value.length>24000)throw Error('参数须为不超过24000字符的JSON对象');
   const result=JSON.parse(value);

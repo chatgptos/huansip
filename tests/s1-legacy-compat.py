@@ -1,6 +1,6 @@
 """Offline S1 compatibility check. Only synthetic workspaces are writable.
 
-python tests/s1-legacy-compat.py PATH_TO_ORIGINAL_0.2.0_ZIP [--release UNPACKED_RC3]
+python tests/s1-legacy-compat.py PATH_TO_ORIGINAL_0.2.0_ZIP [--release UNPACKED_RELEASE]
 Use --archive ORIGINAL_HOME to additionally check the owner's Academy archive.
 No account, model, platform endpoint, 13121 process or publication command is used.
 """

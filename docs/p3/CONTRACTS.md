@@ -1,5 +1,7 @@
 # S1 · 现行接口
 
+P3-02/05 · POST /api/projects/{id}/academycheck 仅在本机接收 revision 和原工作台 CSRF。CLI academy-check 和 Harness pet_academy_check 复用 checkEdition。按已入库的素材 ID 读文件，无版本时只检查制作进度。响应含本机版本、图片和视频计数、逐项状态、大小及摘要。ready 仅指完整本机版本。已发布到本机的清单按原导出序列化规则计算 SHA-256。本人 verified 文件新增 manifestSha256，旧文件只比较九项。回执文件在窗口内解析，不存入工作区，不采信客户端文件为真实上架证据。
+
 P3-05/06 · 工作台返回 classPreflight=1 时，无作品号的 Class 任务也可用 refresh（CLI 与 Harness 沿用 class-refresh）。该分支仅查询当前作者及最多十页本人的项目，按原标记、名称、详情、修订和可见性核对，不读原图、不改任务、不向 Class 写入。返回临时 preflight，含 checkedAt、quota、canCreate、message 与 next（hold / resume / create）。唯一匹配时才返回原作品号与修订。已知 ID 仍按原接口回读并更新本地状态。
 
 续传与核对是独立动作。无号旧任务续传时重新核对原标记。缺额度、同名冲突、分页不全、原稿已改或建稿结果不确定时禁止新建。已匹配原稿不消耗新建名额。网页续传另带 expected（next、projectId、revision），结果变化即停。站点始终独立裁决权限。

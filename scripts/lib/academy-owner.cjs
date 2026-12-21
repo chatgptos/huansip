@@ -64,7 +64,7 @@ async function verify({id,manifest,call}) {
   await call(route,undefined,a);
   assets.push({slot:a.slot,sha256:a.sha256,bytes:a.bytes,path:prefix+route});
  }
- return {origin:official,id,state:p.state,revision:p.revision,submittedAt:p.submittedAt||null,
+ return {origin:official,id,manifestSha256:hash(manifest.manifestBytes),state:p.state,revision:p.revision,submittedAt:p.submittedAt||null,
   checkedAt:new Date().toISOString(),ownerList:true,ownerDetail:true,assets};
 }
 async function connect({bundle,receipt,source,confirm,credentials,log,api=request,seal=protect,

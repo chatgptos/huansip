@@ -1,5 +1,7 @@
 # DeepSeek Harness 本地制作扩展
 
+S1 · pet_academy_check 接收本机 projectId，复用工作台的 academy-check 核对五形态、四动作和本机版本。无需密钥。Class 的 class-refresh 复用工作台已连接的本人身份。缺作品号时先读 preflight，不能根据结果自动建稿、续传或送审。
+
 扩展0.1.0，适配官方 `@deepseek-ai/dsh@0.2.2-rc.5`，Node24.9以上。主应用继续使用自己的Node版本，不将智能体框架装进运营服务器。
 
 在Harness的模型设置中填写自己的模型地址和密钥；使用它原生的凭据保存，不把密钥写进宠物档案、提示词、Git或下面的配置。插件不包含模型、不自动申请账号、不调用收费接口。图片/视频需要宿主另有真实可用工具，DeepSeek文字模型本身不会产出图片文件。
