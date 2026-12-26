@@ -1,6 +1,10 @@
 # CREATURE WORKSHOP · 双机交接
 
-## 继续阶段 · S1 IN_PROGRESS · P3-02、P3-05、P3-06
+## 继续阶段 · S2 IN_PROGRESS · P3-07
+
+2026-12-27 负责人明确把 Class 发布交给另一台电脑。本机接续 [S2 决策](docs/p3/DECISIONS.md)，不碰对方投稿、审批、云盾、IMG 或线上账号。S1 仅移交，真实回执与运营验收仍待补。两台仍共用同一 Git 分支，S2 独立验收，保持已运行的 rc.4。
+
+## 已移交 · S1 · P3-02、P3-05、P3-06
 
 **2026-12-27 · Class 投稿候选已推送，等待 CLI 合并和授权发布。** [实际入口](docs/p3/S1-UPLOAD.md) · [隔离验收](docs/p3/ACCEPTANCE.md)。本次无生产写入。
 
