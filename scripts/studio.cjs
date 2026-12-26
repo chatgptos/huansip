@@ -163,6 +163,8 @@ function demo() {
 }
 async function serve() {
   const drafts = new (require("./lib/class-drafts.cjs").ClassDrafts)(home);
+
+  const insights = new (require("./lib/pet-insights.cjs").PetInsights)(store,drafts);
   const csrf = crypto.randomBytes(24).toString("hex"),
     capabilities = doctor(),
     mime = {
@@ -239,6 +241,11 @@ async function serve() {
           req.headers["x-studio-csrf"] !== csrf)
       )
         fail("本地操作验证失败，请从工作台操作", 403);
+      const stats = /^\/api\/insights\/v1\/([a-z]+)$/.exec(route);
+      if (req.method === "POST" && stats) {
+        const result = await insights.dispatch(stats[1], await readBody(req, 2048));
+        return json(res, 200, result);
+      }
       const draft = /^\/api\/classroom\/([a-z]+)$/.exec(route);
       if (req.method === "POST" && draft) {
         const result = await drafts.dispatch(draft[1], await readBody(req, draft[1] === "images" ? 15 * 1024 * 1024 : undefined),
@@ -357,7 +364,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",
@@ -374,7 +381,7 @@ async function serve() {
         const request_id=crypto.randomUUID();
         const status=Number.isInteger(e.status) && e.status>=400 && e.status<=599 ? e.status : 400;
         const error=e.code || e instanceof SyntaxError ? "请检查操作参数、文件权限或可用空间" : e.message;
-        json(res,status,{error, request_id});
+        json(res,status,{error, request_id, ...(e.insight ? {code:"PET_DATA_"+status} : {})});
       }
       else res.destroy();
     }

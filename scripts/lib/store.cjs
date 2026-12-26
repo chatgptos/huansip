@@ -10,6 +10,7 @@ const fail = (message, status = 400) => {
   text = (v, max = 3000) => (typeof v === "string" ? v.trim().slice(0, max) : ""),
   now = () => new Date().toISOString(),
   uid = () => crypto.randomUUID();
+const editionPetId = (id, version) => id.replace(/-studio$/, "") + "-r" + version + "-studio";
 class Studio {
   constructor(home) {
     this.home = path.resolve(home);
@@ -433,7 +434,7 @@ class Studio {
       protocol: 1,
       publication: p.published,
       pet: {
-        id: p.id.replace(/-studio$/, "") + "-r" + p.published.version + "-studio",
+        id: editionPetId(p.id, p.published.version),
         familyId: p.id,
         name: p.name,
         edition: p.edition + " · R" + p.published.version,
@@ -453,4 +454,4 @@ class Studio {
     return {manifest, bytes:Buffer.from(JSON.stringify(manifest, null, 2) + "\n")};
   }
 }
-module.exports = { Studio, fail, idOK };
+module.exports = { Studio, fail, idOK, editionPetId };

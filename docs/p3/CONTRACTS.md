@@ -1,3 +1,16 @@
+# S2 · P3-07 数据中心 v1
+
+仅在原工作台的回环地址，用原 CSRF 和同源验证，POST /api/insights/v1/{open,collect,progress,link,clear}。只接受平台枚举 classroom / academy，无用户指定请求目标。open 打开相应官方登录窗口。collect 由本机用户发起，不轮询平台，progress 查本机状态。响应 version=1、platform、run、at、source、rows，贡献统计和反馈分别保留来源。link 限本次结果中的 workId、run 及已有本机 projectId，null 取消关联。clear 移除本次查看资格，学院关闭独立会话，Class 发布窗口由原发布中心管理。失败返回 PET_DATA_状态码 和 request_id，不回显站点响应或凭据。
+
+|来源|读取口径|限制|
+|---|---|---|
+|Class GET /api/developer/community/projects?size=100&page=N|本人作品 id、修订、版本、状态、support_count 爱心、reservation_count 预约|顺序分页，上限 300 份，校验页数、总数、唯一 ID 和前后身份。不可从详情默认值推断爱心|
+|Class GET /api/developer/community/self|作者项目数、已发布数、预约、教师与家庭爱心及更多成长或换装意愿|爱心含资源。作者总量不分配给单宠，意愿不是使用次数|
+|学院 POST /api/pet-library/catalog|协议 3 可见宠物 id、likeCount、版本|目录可见不证明投稿已通过或可领养，缓存值可能有延迟|
+|学院 POST /api/pet-library/admin-feedbacks|仅管理员主动读取最近 20 条问题的编号、类别、宠物 ID、时间和处理状态|不取详情、不落盘，无联系人、账号或反馈原文。问题不能当作评论|
+
+工作区 pet-insights-v1 存放独立 JSON 快照，按平台和账号范围摘要分文件，学院仅保留可见目录。history 按作品号和 UTC 日期取最后一次，每作品最多 90 个采样日，聚合数据没有原始事件号。版本字段存在才记录。手动关联只写 links；学院自动匹配以导出的精确版本 ID 为准。缺失值 null。无线上 DDL，不迁移项目文件，旧客户端忽略此目录。拒绝损坏文件、身份变化、不完整页和并发刷新。读取不改变平台作品、授权或发布进度。
+
 # S1 · 现行接口
 
 P3-02/05 · POST /api/projects/{id}/academycheck 仅在本机接收 revision 和原工作台 CSRF。CLI academy-check 和 Harness pet_academy_check 复用 checkEdition。按已入库的素材 ID 读文件，无版本时只检查制作进度。响应含本机版本、图片和视频计数、逐项状态、大小及摘要。ready 仅指完整本机版本。已发布到本机的清单按原导出序列化规则计算 SHA-256。本人 verified 文件新增 manifestSha256，旧文件只比较九项。回执文件在窗口内解析，不存入工作区，不采信客户端文件为真实上架证据。

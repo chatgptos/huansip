@@ -1,0 +1,159 @@
+"use strict";
+// Only aggregates, local mappings and opaque IDs go into the sidecar.
+// No writes to production, to project.json or to any draft/worker receipt.
+const fs=require("node:fs");
+const path=require("node:path");
+const {randomUUID}=require("node:crypto");
+const {idOK,editionPetId}=require("./store.cjs");
+const {saveJSON}=require("./publish-task.cjs");
+const {sha}=require("./class-source.cjs");
+const {ClassInsights,AcademyInsights,reject}=require("./insight-sources.cjs");
+const maxBytes=24*1024*1024;
+const lifetime=15*60*1000;
+function fileFor(store, key) {
+  const dir=path.join(store.home,"pet-insights-v1");
+  if(!fs.existsSync(dir)) fs.mkdirSync(dir,{mode:0o700});
+  if(!fs.lstatSync(dir).isDirectory() || path.dirname(fs.realpathSync(dir))!==fs.realpathSync(store.home))
+    reject("数据目录不可用，未改动原作品",409);
+  return path.join(dir,key+".json");
+}
+function readIndex(file,key) {
+  if(!fs.existsSync(file)) return {version:1,key,history:{},links:{}};
+  const info=fs.lstatSync(file);
+  if(!info.isFile() || info.size>maxBytes) reject("本机快照文件不可用",409);
+  let index;
+  try {index=JSON.parse(fs.readFileSync(file,"utf8"));}
+  catch {reject("快照无法读取，已保留原文件",409);}
+  if(index?.version!==1 || index.key!==key || !index.history || !index.links ||
+    [index.history,index.links].some(v=>typeof v!=="object" || Array.isArray(v)))
+    reject("快照版本与账号不匹配",409);
+  return index;
+}
+function writeIndex(file,index) {
+  if(Buffer.byteLength(JSON.stringify(index))>maxBytes) reject("历史快照过大，请保留原文件",409);
+  saveJSON(file,index);
+}
+function localProfiles(store) {
+  return store.list().map(p=>{
+    const versions=(p.publications?.length ? p.publications : p.published ? [p.published] : [])
+      .map(v=>({number:v.version,at:v.at,id:v.id,petId:editionPetId(p.id,v.version)}));
+    return {id:p.id,versions};
+  });
+}
+function autoLink(profiles, row, platform) {
+  if(platform!=="academy") return null;
+  const candidates=profiles.filter(p=>(!row.family || row.family===p.id) &&
+    p.versions.some(v=>v.petId===row.id));
+  return candidates.length===1 ? candidates[0].id : null;
+}
+function daily(history, row, time) {
+  const day=time.slice(0,10);
+  const prior=history.filter(x=>x.at.slice(0,10)<day);
+  const point={at:time,values:row.values};
+  if(row.version) point.version=row.version;
+  if(row.revision!=null) point.revision=row.revision;
+  return [...prior.slice(-89),point];
+}
+function materialize(store,platform,data,now) {
+  const {scope,rows,...info}=data;
+  if(!scope) reject("平台身份不完整，未更新档案",401);
+  const key=sha(JSON.stringify(["pet-insights-v1",platform,scope]));
+  const profiles=localProfiles(store);
+  const time=new Date(now).toISOString();
+  const run=randomUUID();
+  const result=store.lock(()=>{
+    const file=fileFor(store,key), index=readIndex(file,key);
+    if(index.at && time<index.at) reject("请核对本机时间，已保留较新的数据",409);
+    const entries=rows.map(row=>{
+      const k="work:"+row.id;
+      const points=daily(index.history[k]||[],row,time);
+      index.history[k]=points;
+      const match=autoLink(profiles,row,platform);
+      const manual=Object.hasOwn(index.links,k);
+      const localId=manual ? index.links[k] : match;
+      return {...row,history:points,localId:profiles.some(p=>p.id===localId)?localId:null,
+        link:manual ? (localId?"manual":"separate") : (match?"edition":null)};
+    });
+    // Keep historical observations for withdrawn works for the same 90-day window.
+    for(const [k,pts] of Object.entries(index.history)){
+      if(Date.parse(pts.at(-1)?.at)<now-90*86400000) delete index.history[k];
+    }
+    index.platform=platform;
+    index.source=data.source;
+    index.run=run;
+    index.at=time;
+    if(data.contributor) index.contribution=daily(index.contribution||[],data.contributor,time);
+    writeIndex(file,index);
+    return {version:1,platform,run,at:time,rows:entries,...info};
+  });
+  return {result,key};
+}
+
+class PetInsights {
+  constructor(store,drafts,sources,clock=Date.now) {
+    this.store=store;
+    this.sources=sources || {classroom:new ClassInsights(drafts),academy:new AcademyInsights()};
+    this.clock=clock;
+    this.runs=new Map();
+    this.tasks=new Map();
+  }
+  async dispatch(action, body) {
+    const platform=body?.platform;
+    if(!["academy","classroom"].includes(platform)) reject("请选择数据来源",400);
+    const source=this.sources[platform];
+    const task=this.tasks.get(platform);
+    if(action==="progress") return {version:1,platform,state:task?.state||"idle",
+      done:task?.done??0,total:task?.total??null,ready:!!source.ready()};
+    if(task?.state==="reading") reject("该平台正在读取，请勿重复操作",409);
+    if(action==="link") return this.link(platform,body);
+    if(action==="clear") {
+      this.runs.delete(platform);
+      // The Class window belongs to the original publishing queue.
+      if(platform==="academy") await source.disconnect();
+      return {cleared:true};
+    }
+    if(!["open","collect"].includes(action)) reject("未知数据操作",404);
+    if(action==="collect" && task?.started && this.clock()-task.started<5000)
+      reject("刚刚读取过该平台，请稍后再试",429);
+    const current={state:"reading",started:action==="collect"?this.clock():task?.started};
+    this.tasks.set(platform,current);
+    try {
+      if(action==="open") return await source.open();
+      this.runs.delete(platform);
+      if(!source.ready()) reject("请先打开对应平台的登录窗口",401);
+      const data=await source.collect((done,total)=>Object.assign(current,{done,total}),
+        platform==="academy" && body.withFeedback===true);
+      if(!source.ready()) reject("登录窗口已关闭，未保存快照",401);
+      const now=this.clock();
+      const {result,key}=materialize(this.store,platform,data,now);
+      this.runs.set(platform,{id:result.run,key,until:now+lifetime,
+        works:new Set(result.rows.map(row=>row.id))});
+      return result;
+    } catch(err) {
+      current.state="failed";
+      if(err.insight && ![401,403].includes(err.status)) throw err;
+      const status=[401,403,409,423,429].includes(err.status)?err.status:502;
+      const reason=({401:"请在官方窗口登录后再更新",403:"当前账号没有读取权限",
+        409:"数据已变化，请重新核对",423:"工作区正在保存，请稍后再试",429:"平台限流，请稍后再试"})[status];
+      reject(reason || (action==="open"?"登录窗口未打开，请检查 Edge 和网络":"读取未完成，未覆盖上次快照，请检查平台连接"),status);
+    } finally {
+      if(current.state==="reading") current.state="complete";
+    }
+  }
+  link(platform,{run,workId,projectId}) {
+    const ticket=this.runs.get(platform);
+    if(!ticket || ticket.id!==run || !ticket.works.has(workId) ||
+       ticket.until<=this.clock() || !this.sources[platform].ready())
+      reject("本次读取已失效，请先更新该平台",409);
+    return this.store.lock(()=>{
+      if(projectId!==null && (!idOK(projectId) || !localProfiles(this.store).some(p=>p.id===projectId)))
+        reject("未找到对应本机作品",404);
+      const file=fileFor(this.store,ticket.key), index=readIndex(file,ticket.key);
+      if(index.run!==run) reject("另一窗口已更新数据，请重新读取",409);
+      index.links["work:"+workId]=projectId;
+      writeIndex(file,index);
+      return {version:1,platform,workId,localId:projectId,link:projectId?"manual":"separate"};
+    });
+  }
+}
+module.exports={PetInsights,localProfiles};

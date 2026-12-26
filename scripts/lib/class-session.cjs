@@ -15,26 +15,7 @@ class ClassSession {
   }
 
   async open() {
-    if (this.ready()) {
-      await this.page.bringToFront();
-      return { opened: true };
-    }
-    await this.disconnect();
-    let browser;
-    try {
-      const { chromium } = require("playwright-core");
-      browser = await chromium.launch({ channel: "msedge", headless: false });
-      const page = await browser.newPage({ serviceWorkers: "block" });
-      await page.goto(origin, { waitUntil: "domcontentloaded", timeout: 30000 });
-      if (new URL(page.url()).origin !== origin) throw Error();
-      page.once("close", () => browser.close().catch(() => {}));
-      this.browser = browser;
-      this.page = page;
-      return { opened: true };
-    } catch {
-      await browser?.close().catch(() => {});
-      throw Error("无法打开 Class 登录页，请检查网络、Edge 与 npm install 安装的 playwright-core");
-    }
+    return require("./official-window.cjs").openWindow(this, origin, "Class");
   }
 
   async disconnect() {
@@ -79,7 +60,7 @@ class ClassSession {
     return data;
   }
 
-  async identify() {
+  async identify({ contribution = false } = {}) {
     const { user } = await this.request("/auth/me");
     const account = user?.login_username || user?.username;
     if (!account || user.id == null) throw Error("无法确认 Class 登录身份");
@@ -92,10 +73,13 @@ class ClassSession {
           checkedAt: new Date().toISOString(), source: "/api/developer/community/self" }
       : null;
     return { owner: sha(JSON.stringify([origin, user.license?.workspace_id, user.id, account])),
-      account, canCreate: self.can_create === true, projects: used, quota };
+      account, canCreate: self.can_create === true, projects: used, quota,
+      ...(contribution ? { contribution: self.contribution } : {}) };
   }
   create(fields) { return this.request(projects, "POST", fields); }
   list(page) { return this.request(projects + "?page=" + page); }
+
+  listForInsights(page) { return this.request(projects + "?size=100&page=" + page); }
   detail(id) { return this.request(projects + "/" + id); }
   upload(id, row) { return this.request(projects + "/" + id + "/assets", "POST", { image_base64: row.base64 }); }
   save(id, fields) { return this.request(projects + "/" + id, "PUT", fields); }
