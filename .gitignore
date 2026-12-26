@@ -1,5 +1,7 @@
 node_modules/
 .pet-production/
+
+pet-insights-v1/
 .private/
 .harness/
 *.local.json

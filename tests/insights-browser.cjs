@@ -1,0 +1,162 @@
+"use strict";
+const path=require("node:path"), fs=require("node:fs"), os=require("node:os");
+const {fork}=require("node:child_process");
+const {once}=require("node:events");
+const assert=require("node:assert/strict");
+const root=path.resolve(process.env.S2_RELEASE_DIR || path.join(__dirname,".."));
+const {chromium}=require(path.join(root,"node_modules/playwright-core"));
+const {Studio,idOK}=require(path.join(root,"scripts/lib/store.cjs"));
+
+function populate(store) {
+  // Optional visual check: read only the supplied local studio, never its class-sources
+  // or its session, worker logs, private receipts or draft folders.
+  if(process.env.S2_PROJECTS) {
+    const base=fs.realpathSync(process.env.S2_PROJECTS);
+    for(const dir of fs.readdirSync(base,{withFileTypes:true})) {
+      if(!dir.isDirectory() || !idOK(dir.name)) continue;
+      const folder=path.join(base,dir.name), f=path.join(folder,"project.json");
+      if(!fs.lstatSync(f).isFile()) continue;
+      const p=JSON.parse(fs.readFileSync(f,"utf8"));
+      assert.equal(p.id,dir.name);
+      const copy=path.dirname(store.file(p.id));
+      fs.mkdirSync(copy);
+      p.events=[];
+      p.jobs=p.jobs.map(({kind,slot,status,id,dependsOn})=>({kind,slot,status,id,dependsOn}));
+      p.assets=p.assets.map(({id,kind,slot,review,file})=>{
+        if(kind==="image") {
+          const image=fs.realpathSync(path.resolve(folder,file));
+          assert(image.startsWith(folder+path.sep));
+          assert(/^[0-9a-f-]{36}$/.test(id));
+          const target=id+path.extname(image);
+          fs.copyFileSync(image,path.join(copy,target),fs.constants.COPYFILE_EXCL);
+          file=target;
+        }
+        return {id,kind,slot,review:{state:review?.state},file};
+      });
+      fs.writeFileSync(store.file(p.id),JSON.stringify(p),{flag:"wx"});
+    }
+  } else {
+    for(let i=0;i<10;i++) store.create({id:"sample-"+i,name:"测试伙伴 "+i,identity:"Sample files for checking a local project, offline."});
+  }
+  return store.list();
+}
+async function test() {
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),"p3-data-check-"));
+  let browser, child;
+  try {
+    const store=new Studio(home), entries=populate(store);
+    assert(entries.length>=9);
+    const original=entries.map(p=>JSON.stringify(p));
+    const pictures=process.argv[2] && path.resolve(process.argv[2]);
+    if(pictures) fs.mkdirSync(pictures,{recursive:true});
+    // Two earlier UTC observations in the temp workspace exercise the trend
+    // without writing to an author's archive or using a real account.
+    require("./insights-offline.cjs");
+    const {ClassDrafts}=require(path.join(root,"scripts/lib/class-drafts.cjs"));
+    const {PetInsights}=require(path.join(root,"scripts/lib/pet-insights.cjs"));
+    const fake=new ClassDrafts(home);
+    await fake.api.open();
+    const list=fake.api.listForInsights.bind(fake.api);
+    for(const days of [2,1]){
+      fake.api.listForInsights=async page=>{
+        const data=await list(page);
+        data.items[1].support_count=10-3*days;
+        return data;
+      };
+      const seed=new PetInsights(store,fake,null,()=>Date.now()-days*86400000);
+      await seed.dispatch("collect",{platform:"classroom"});
+    }
+    child=fork(path.join(root,"scripts/studio.cjs"),["serve","--workspace",home,"--port","0"],
+      {silent:true,windowsHide:true,execArgv:["--require",require.resolve("./insights-offline.cjs")]});
+    const [{url}]=await once(child,"message",{signal:AbortSignal.timeout(30000)});
+    const health=await (await fetch(url+"/api/health")).json();
+    assert.equal(health.capabilities.petInsights,1);
+    assert.equal(health.version,require(path.join(root,"package.json")).version);
+    assert.equal((await fetch(url+"/api/insights/v1/collect",{method:"POST",body:"{}"})).status,403);
+    browser=await chromium.launch({channel:"msedge",headless:true});
+    for(const width of [1366,390]) {
+      const p=await browser.newPage({viewport:{width,height:width===390?844:768},reducedMotion:"reduce"});
+      p.setDefaultTimeout(6500);
+      // Both viewports use the same local server. Honour its five-second per-site cooldown.
+      if(width===390) await new Promise(resolve=>setTimeout(resolve,5100));
+      const errors=[], calls=[];
+      p.on("pageerror",e=>errors.push(e.message));
+      await p.route("**/*",r=>r.request().url().startsWith(url+"/")?r.continue():r.abort());
+      p.on("request",r=>calls.push(new URL(r.url()).pathname));
+      const click=label=>p.getByRole("button",{name:label,exact:true}).first().click();
+      const screen=async name=>{
+        await p.evaluate(async()=>{await document.fonts.ready; await Promise.all(Array.from(document.images,i=>i.decode().catch(()=>{})));});
+        assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,name+" overflow "+width);
+        await p.evaluate(()=>scrollTo(0,0));
+        if(pictures) await p.screenshot({path:path.join(pictures,name+"-"+width+".png"),fullPage:true});
+      };
+      await p.goto(url+"/#view=insights");
+      await p.waitForSelector("#pi-results .pi-entry");
+      assert.equal(calls.filter(x=>x.includes("/insights/v1/")).length,0);
+      assert.equal(await p.locator("#pi-results .pi-entry").count(),8);
+      if(process.env.S2_PROJECTS) assert(await p.locator(".pi-cover img").evaluate(async i=>{
+        await i.decode(); return i.naturalWidth>0 && i.getAttribute("src").startsWith("/media/");
+      }));
+      await screen("local");
+      await click("下一页");
+      assert.equal(await p.locator("#pi-results .pi-entry").count(),entries.length-8);
+      await p.fill("#pi-search",entries[1].id);
+      await p.locator("#pi-results .pi-entry").first().click();
+      assert((await p.innerText("#pi-detail")).includes(entries[1].name));
+      await p.fill("#pi-search","not-a-real-id");
+      assert.equal(await p.isVisible("#pi-detail"),false);
+      await p.fill("#pi-search","");
+      await click("Class");
+      if(width===1366) {
+        await click("读取数据");
+        await p.locator("#pi-note.pi-error").waitFor();
+      }
+      await click("打开登录");
+      await click("读取数据");
+      await p.waitForSelector("#pi-results .pi-entry").catch(async err=>{
+        console.log("offline Class screen",await p.textContent("#pi-note"),errors);
+        throw err;
+      });
+      await p.selectOption("#pi-sort","support");
+      assert.match(await p.locator(".pi-entry").first().innerText(),/海星/);
+      assert.match(await p.locator(".pi-entry").last().innerText(),/未提供/);
+      await p.getByText("管理本机关联",{exact:true}).click();
+      await p.selectOption(".pi-map select",entries[0].id);
+      await click("保存关联");
+      await p.waitForFunction(name=>document.querySelector("#pi-detail").textContent.includes(name),entries[0].name);
+      assert.equal(await p.locator(".pi-column").count(),3);
+      assert.match(await p.innerText("#pi-detail"),/净变化 \+6/);
+      await screen("class-isolated");
+      await click("本机档案");
+      assert.equal(await p.locator(".pi-links button").count(),1);
+      await click("幻兽学院");
+      await click("打开登录");
+      await click("读取数据");
+      await click("读取反馈摘要");
+      await p.getByText("学院反馈 · 最近 1 条",{exact:true}).click();
+      await p.waitForSelector(".pi-issue");
+      assert.doesNotMatch(await p.innerText("#insight-panel"),/do-not-display/);
+      await screen("academy-isolated");
+      await click("关闭连接");
+      await p.waitForFunction(()=>!document.querySelector(".pi-issue"));
+      await click("全部作品");
+      await click("数据中心");
+      await click("Class");
+      assert.equal(await p.isVisible(".pi-entry"),false);
+      await click("发布中心");
+      await p.waitForSelector("#draft-panel");
+      await click("本机作品库");
+      await p.waitForSelector("#overview");
+      assert.equal(calls.filter(r=>/\/(start|publish|resume|upload|claim-next)$/.test(r)).length,0);
+      assert.deepEqual(errors,[]);
+      await p.close();
+      console.log("OK",width,entries.length,"local records, isolated platforms, no writes to publishing");
+    }
+    assert.deepEqual(store.list().map(p=>JSON.stringify(p)),original);
+  } finally {
+    await browser?.close();
+    if(child && child.exitCode===null) {const exit=once(child,"exit");child.kill();await exit;}
+    fs.rmSync(home,{recursive:true,force:true});
+  }
+}
+test().catch(err=>{ console.error(err);process.exitCode=1; });

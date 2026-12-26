@@ -33,16 +33,24 @@ function classRow(row) {
 class ClassInsights {
   constructor(drafts) { this.drafts=drafts; }
   ready() { return this.drafts.api.ready(); }
-  async open() { return this.drafts.api.open(); }
+  checkIdle() {
+    if (this.drafts.busy || this.drafts.batch?.running || this.drafts.batch?.pending)
+      reject("Class 正在投稿，请在当前任务完成后更新数据",409);
+  }
+  async open() {
+    this.checkIdle();
+    return this.drafts.api.open();
+  }
   async collect(progress) {
+    this.checkIdle();
     const {api}=this.drafts;
-    if (this.drafts.busy || this.drafts.batch?.running || this.drafts.batch?.pending) reject("Class 正在投稿，请在当前任务完成后更新数据",409);
     const identity=await api.identify({contribution:true});
     const sameAccount=()=>!this.drafts.owner || this.drafts.owner===identity.owner;
     if (!sameAccount()) reject("请在发布中心重新确认 Class 账号",401);
     const rows=[], ids=new Set();
     let pages=1, total;
     for(let page=1;page<=pages;page++){
+      this.checkIdle();
       const result=await api.listForInsights(page);
       if (result?.page!==page || !Array.isArray(result.items) || result.items.length>100 ||
           !Number.isSafeInteger(result.pages) || result.pages<1 || result.pages>30 ||

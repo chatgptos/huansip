@@ -61,7 +61,8 @@
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await r.json();
-    if (!r.ok) throw Error((data.error || "操作失败") + (data.request_id ? " · 请求 " + data.request_id : ""));
+    if (!r.ok) throw Object.assign(Error((data.error || "操作失败") +
+      (data.request_id ? " · 请求 " + data.request_id : "")), {code:data.code, status:r.status});
     return data;
   }
   function project() {
@@ -131,6 +132,7 @@
     return current(p, "image", p.target === 'classroom' ? 'base-10' : 'adult') || p.assets.find((a) => a.kind === "image");
   }
   const drafts = window.classDraftPanel({ api, el, message, projects: () => state.projects, openProject });
+  const insights = window.petInsightsPanel({ api, el, badge, art, src, projects: () => state.projects, openProject });
   function render() {
     const p = project();
     if (state.doctor.build) {
@@ -139,14 +141,18 @@
       badge.title=b.commit || "开发工作区";
       const footer=$(".side-footer");
       if(footer && b.commit) {
-        footer.textContent="S1 候选版 · "+b.commit;
+        footer.textContent="候选版 · "+b.commit;
         footer.style.overflowWrap="anywhere";
       }
     }
     const publishing = !p && filter === "drafts";
+
+    const showingData = !p && filter === "insights";
+    $("#insight-panel").hidden = !showingData;
+    if (!showingData) insights.hide();
     $("#draft-panel").hidden = !publishing;
-    $(".worker-area").hidden = publishing;
-    $("#overview").hidden = !!p || filter === "accounts" || publishing;
+    $(".worker-area").hidden = publishing || showingData;
+    $("#overview").hidden = !!p || filter === "accounts" || publishing || showingData;
     $("#detail").hidden = !p;
     $("#provider-panel").hidden = filter !== "accounts";
     $("#breadcrumb").textContent =
@@ -162,9 +168,14 @@
       ["all-projects", "all"],
       ["published-projects", "published"],
       ["draft-center", "drafts"],
+      ["insights", "insights"],
       ["accounts", "accounts"],
     ])
       $("#" + id).classList.toggle("selected", filter === key);
+    if (showingData) {
+      $("#breadcrumb").textContent = "制作工作区 / 数据中心";
+      return insights.show();
+    }
     if (publishing) {
       $("#breadcrumb").textContent = "制作工作区 / 发布中心";
       return run(drafts.show);
@@ -743,6 +754,7 @@
     ["all-projects", "all"],
     ["published-projects", "published"],
     ["draft-center", "drafts"],
+    ["insights", "insights"],
     ["accounts", "accounts"],
   ])
     $("#" + id).onclick = () => {
@@ -755,7 +767,7 @@
     const hash = new URLSearchParams(location.hash.slice(1)),
       id = hash.get("project"),
       nextTab = hash.get("tab") || "flow",
-      view = ["all", "published", "accounts", "drafts"].includes(hash.get("view")) ? hash.get("view") : "all";
+      view = ["all", "published", "accounts", "drafts", "insights"].includes(hash.get("view")) ? hash.get("view") : "all";
     if (selected === id && tab === nextTab && filter === view) return;
     selected = id;
     tab = nextTab;

@@ -113,21 +113,27 @@ class PetInsights {
       return {cleared:true};
     }
     if(!["open","collect"].includes(action)) reject("未知数据操作",404);
-    if(action==="collect" && task?.started && this.clock()-task.started<5000)
+    const withFeedback=platform==="academy" && body.withFeedback===true;
+    if(action==="collect" && task?.started && this.clock()-task.started<5000 &&
+       !(withFeedback && task.canReadFeedback))
       reject("刚刚读取过该平台，请稍后再试",429);
     const current={state:"reading",started:action==="collect"?this.clock():task?.started};
     this.tasks.set(platform,current);
     try {
       if(action==="open") return await source.open();
       this.runs.delete(platform);
-      if(!source.ready()) reject("请先打开对应平台的登录窗口",401);
+      if(!source.ready()) {
+        current.started=null; // Nothing left the machine. Login should allow an immediate first read.
+        reject("请先打开对应平台的登录窗口",401);
+      }
       const data=await source.collect((done,total)=>Object.assign(current,{done,total}),
-        platform==="academy" && body.withFeedback===true);
+        withFeedback);
       if(!source.ready()) reject("登录窗口已关闭，未保存快照",401);
       const now=this.clock();
       const {result,key}=materialize(this.store,platform,data,now);
       this.runs.set(platform,{id:result.run,key,until:now+lifetime,
         works:new Set(result.rows.map(row=>row.id))});
+      current.canReadFeedback=data.admin===true && !withFeedback;
       return result;
     } catch(err) {
       current.state="failed";

@@ -1,4 +1,4 @@
-"""Offline S1 builder. Read only the nominated commit and a lock-verified npm tarball."""
+"""Offline workbench builder. Read only the nominated commit and a lock-verified npm tarball."""
 from __future__ import annotations
 import argparse
 import base64
@@ -21,7 +21,7 @@ ALLOWED = {
     "LICENSE", "README.md", "SKILL.md", ENTRY, "S1-Class.cmd", "package.json", "package-lock.json",
     "docs/p3/CONTRACTS.md",
     "assets/studio.js", "assets/studio.css", "assets/studio.html", "assets/drafts.js",
-    "assets/drafts.css", "assets/logo.svg",
+    "assets/drafts.css", "assets/logo.svg", "assets/insights.js", "assets/insights.css",
     "integrations/deepseek-harness/README.md", "integrations/deepseek-harness/bridge.cjs",
     "integrations/deepseek-harness/plugin.mjs", "integrations/deepseek-harness/package.json",
     "integrations/deepseek-harness/verify.cjs",
@@ -66,6 +66,7 @@ def gather(commit, dependency):
     check(ALLOWED.issubset(files) and {"scripts/studio.cjs","scripts/launch.cjs","scripts/lib/runtime.cjs",
           "scripts/lib/class-batch.cjs","scripts/class-pack.py","scripts/lib/publish-task.cjs",
           "scripts/lib/class-drafts.cjs","scripts/academy-agent.cjs","scripts/lib/academy-owner.cjs",
+          "scripts/lib/insight-sources.cjs","scripts/lib/pet-insights.cjs","scripts/lib/official-window.cjs",
           "references/agent-submission.md"}.issubset(files), "Missing source files")
     package=json.loads(files["package.json"])
     lock=json.loads(files["package-lock.json"])
@@ -92,7 +93,7 @@ def gather(commit, dependency):
             check(name not in files, "Duplicate dependency entry")
             files[name]=tar.extractfile(item).read()
     check(json.loads(files[module+"package.json"])["version"]==dep["version"] and module+"LICENSE" in files,"Bad dependency")
-    manifest={"channel":"S1-candidate","version":package["version"],"commit":commit,
+    manifest={"channel":"S2-candidate","petInsights":1,"version":package["version"],"commit":commit,
               "source":package["repository"]["url"],"branch":BRANCH, "launcher":ENTRY, "port":13121,
               "lockSha256":sha(files["package-lock.json"]),"playwrightCore":dep["version"],
               "node":package["engines"]["node"],"classDrafts":1,"academyPackage":1,

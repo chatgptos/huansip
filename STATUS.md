@@ -1,6 +1,6 @@
 # CREATURE WORKSHOP · 当前状态
 
-**S2 / P3-07 进行中。** 按负责人指令，S1 Class 已移交另一台电脑发布，未收到线上验收回执。下一步在原制造机实现宠物档案、两站只读反馈与趋势，不自动进入 S3。统一来源 chatgptos/huansip 的 codex/huansip-p3-workbench。
+**S2 / P3-07 进行中。** 按负责人指令，S1 Class 已移交另一台电脑发布，未收到线上验收回执。0.6.0-rc.1 已在原制造机实现宠物档案、两站只读反馈与趋势，待实机登录验收，不自动进入 S3。统一来源 chatgptos/huansip 的 codex/huansip-p3-workbench。
 
 **2026-12-27 · [Class 投稿与审核](docs/p3/S1-UPLOAD.md)**　正式基线 e530e84 已接收，Class 独立分支 c8c961b 完成专用投稿、一次送审和批量审核。隔离验证已通过，生产尚未发布。制造机 rc.4 仅保存私稿，在同账号的 Class「我的作品」接续。白芒原任务保持暂停。
 

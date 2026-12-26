@@ -79,7 +79,6 @@ test("Academy joins exact local export ID only, filters hidden pets, feedback is
   assert.equal(a.rows[1].localId,null);
   assert.equal(a.rows[1].values.likes,null);
   assert.deepEqual(f.calls,["/api/pet-library/catalog"]);
-  f.step();
   const b=await f.center.dispatch("collect",{...academyBody,withFeedback:true});
   assert.equal(b.feedback[0].category,"image");
   assert.doesNotMatch(JSON.stringify(b),/unexported|private|person|description|contact/);
@@ -136,6 +135,7 @@ test("Disconnects, partial pages, account changes, concurrent refresh and active
   const f=setup(t);
   f.drafts.batch={running:"task"};
   await assert.rejects(f.center.dispatch("collect",classBody),e=>e.status===409);
+  await assert.rejects(f.center.dispatch("open",classBody),e=>e.status===409);
   f.drafts.batch={};
   f.step();
   f.session.listForInsights=async()=>({items:[],page:1,pages:1,total:1});
