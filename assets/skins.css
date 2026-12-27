@@ -277,3 +277,12 @@ main:has(#skin-panel:not([hidden])) #notice:empty{display:none}
 .ward-post-receipt summary{cursor:pointer}
 .ward-post-receipt p{font-family:monospace;margin:5px 0}
 .ward-post-detail progress{height:12px}
+
+.hs-ward-post .ward-post-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.hs-ward-post .ward-post-grid img{max-height:104px}
+.hs-ward-log{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px}
+.hs-ward-links{display:flex;gap:14px}
+.hs-ward-post .ward-post-fields p{margin:0;overflow-wrap:anywhere}
+.hs-ward-post progress{accent-color:#784eca;width:100%}
+.hs-ward-post summary{cursor:pointer}
+@media(max-width:520px){.hs-ward-post .ward-post-grid{gap:3px}.hs-ward-post .ward-post-grid figure{padding:2px}}

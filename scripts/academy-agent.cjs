@@ -31,7 +31,7 @@ async function probe(value=official){
  const origin=originOf(value),c=await publicRead(origin,'capabilities');
  if(c.scopedAgentGrant!==true||!Number.isSafeInteger(c.maxFileBytes)||c.maxFileBytes<=0||!c.uploadQueue)
   throw Error('当前学院尚不支持独立授权和素材排队');
- return {origin,version:c.version,scopedAgentGrant:true,maxFileBytes:c.maxFileBytes,uploadQueue:c.uploadQueue};
+ return {origin,version:c.version,scopedAgentGrant:true,maxFileBytes:c.maxFileBytes,uploadQueue:c.uploadQueue,...(c.academyOutfits===1?{academyOutfits:1}:{})};
 }
 async function terms(value){
  const agreement=await publicRead(originOf(value),'agreement');
@@ -47,6 +47,18 @@ function client(config){
  const ready=()=>checked??=probe(u.origin).catch(e=>{checked=null;throw e});
  async function call(action,body){await ready();const r=await fetch(u.origin+'/api/pet-production/'+action,{method:body===undefined?'GET':'POST',redirect:'error',headers:{Authorization:'PetAgent '+config.token,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)}),j=await r.json();if(!r.ok||j.code!==0)throw Object.assign(Error(j.message||'Production request failed'),{status:r.status});return j.data;}
  return {origin:u.origin,call,ready,async upload(ticketId,file,source){const limits=await ready();const stat=fs.statSync(file);if(!stat.isFile()||stat.size>Math.min(32*1024*1024,limits.maxFileBytes)||fs.lstatSync(file).isSymbolicLink())throw Error('Upload a real file, <=32MB, without symlinks');const r=await fetch(u.origin+'/api/pet-production/upload?'+new URLSearchParams({ticketId}),{method:'PUT',redirect:'error',headers:{Authorization:'PetAgent '+config.token,'Content-Type':'application/octet-stream','Content-Length':String(stat.size),'X-Pet-Source':encodeURIComponent(source||'Reviewed local export')},body:fs.createReadStream(file),duplex:'half',signal:AbortSignal.timeout(125000)}),j=await r.json();if(!r.ok||j.code!==0)throw Object.assign(Error(j.message||'Upload not confirmed; query the original project'),{status:r.status});return j.data;}};
+}
+async function uploadSlot(api,id,a,source,log=()=>{}){
+   let ticket=await api.call('agent/reserve',{id:id,slot:a.slot}),previous;
+   for(let n=0;n<200;n++){
+    ticket=await api.call('agent/ticket',{ticketId:ticket.ticketId});
+    if(ticket.state==='ready')break;
+    if(ticket.state!=='waiting')throw Error('Original upload in progress; query status before retrying');
+    if(ticket.position!==previous){log('Waiting for upload slot: '+ticket.position);previous=ticket.position;}
+    await new Promise(r=>setTimeout(r,Math.max(3000,ticket.pollAfterMs||0)));
+   }
+   if(ticket.state!=='ready')throw Error('Upload queue wait ended; resume with the same receipt');
+   await api.upload(ticket.ticketId,a.file,source);
 }
 function reviewedBundle(bundle){
  const root=fs.realpathSync(bundle),manifestBytes=fs.readFileSync(path.join(root,'publication.json')),m=JSON.parse(manifestBytes);if(m.kind!=='hsxy-pet-publication'||m.protocol!==1||m.assets?.length!==9)throw Error('Use the complete nine-slot local studio export');
@@ -104,16 +116,7 @@ async function submit({config,draftOnly=true,bundle,receipt,log=()=>{}}){
   async put(a){
    if(project.state!=='draft')throw Error('作品已送审，停止上传');
    await api.call('agent/progress',{id:state.projectId,message:'准备上传已生成素材：'+a.slot});
-   let ticket=await api.call('agent/reserve',{id:state.projectId,slot:a.slot}),previous;
-   for(let n=0;n<200;n++){
-    ticket=await api.call('agent/ticket',{ticketId:ticket.ticketId});
-    if(ticket.state==='ready')break;
-    if(ticket.state!=='waiting')throw Error('Original upload in progress; query status before retrying');
-    if(ticket.position!==previous){log('Waiting for upload slot: '+ticket.position);previous=ticket.position;}
-    await new Promise(r=>setTimeout(r,Math.max(3000,ticket.pollAfterMs||0)));
-   }
-   if(ticket.state!=='ready')throw Error('Upload queue wait ended; resume with the same receipt');
-   await api.upload(ticket.ticketId,a.file,config.source||a.source||'Reviewed local export '+m.publication?.id);
+   await uploadSlot(api,state.projectId,a,config.source||a.source||'Reviewed local export '+m.publication?.id,log);
    await readBack();
    log('Uploaded: '+a.slot);
   },
@@ -125,7 +128,7 @@ async function submit({config,draftOnly=true,bundle,receipt,log=()=>{}}){
  return runDraft({record:state,platform:'academy',taskId:state.requestId,digest,rows:assets,adapter,
   persist:()=>saveJSON(receipt,state)});
 }
-module.exports={client,submit,probe,terms,reviewedBundle,official};
+module.exports={client,submit,probe,terms,reviewedBundle,official,uploadSlot};
 if(require.main===module){
  const args=process.argv.slice(2),cmd=args.shift(),value=k=>args.includes(k)?args[args.indexOf(k)+1]:null;
  (async()=>{

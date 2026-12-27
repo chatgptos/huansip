@@ -214,4 +214,4 @@ async function interactive(options){
  });
  try { await promptOwner(options); } finally { lock.close(); }
 }
-module.exports={interactive,connect,verify,matchOwner,protect};
+module.exports={interactive,connect,verify,matchOwner,protect,request};

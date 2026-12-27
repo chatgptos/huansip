@@ -176,6 +176,7 @@ async function serve() {
   const skins = new (require("./lib/wardrobe.cjs").Wardrobe)(store);
 
   const outfits = new (require("./lib/class-outfit.cjs").ClassOutfits)(skins,drafts);
+  const academyOutfits = new (require("./lib/academy-outfit.cjs").AcademyOutfits)(skins);
   const csrf = crypto.randomBytes(24).toString("hex"),
     capabilities = doctor(),
     mime = {
@@ -260,6 +261,11 @@ async function serve() {
         try {
           const limit=skin[1]==="reference"?1100000:["inspect","receive","save"].includes(skin[1])?42*1024*1024:4096;
           const body=await readBody(req,limit);
+          if(skin[1].startsWith("hs")){
+            if(req.headers["x-studio-client"]==="cli"||req.headers.origin!=="http://127.0.0.1:"+port)
+              fail("请在原工作台中本人确认学院投稿",403);
+            return json(res,200,await academyOutfits.dispatch(skin[1],body));
+          }
           if(skin[1].startsWith("outfit")){
             if(req.headers["x-studio-client"]==="cli")fail("请在本机工作台确认皮肤投稿",403);
             return json(res,200,await outfits.dispatch(skin[1],body));
@@ -392,7 +398,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1,skinFitting:1,skinAnchors:1,classOutfits:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1,skinFitting:1,skinAnchors:1,classOutfits:1,academyOutfits:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",

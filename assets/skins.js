@@ -286,6 +286,11 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     if(!v)buttons.append(button("导入新造型",()=>editor(false),"primary"));
     if(v&&!gaps.length)buttons.append(button("导出皮肤包",()=>downloadSkin(v,r),"ward-export"));
 
+    if(!isClass()&&v&&!gaps.length&&["skin2","skin3"].includes(v.type)){
+      if(v.versions.some(x=>x.revision<=r.revision&&x.imported))
+        detail.append(node("p","","交接包仅供本机试穿。请在原创电脑提交装扮。"));
+      else buttons.append(button("学院装扮投稿",()=>academyOutfit(v,r),"primary"));
+    }
     if(isClass()&&v&&!gaps.length&&["astronaut","baby","bee","suit","wizard"].includes(v.type)){
       if(v.versions.some(x=>x.revision<=r.revision&&x.imported))
         detail.append(node("p","","交接包仅供本机试穿。请在原创电脑提交装扮。"));
@@ -692,6 +697,138 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     }
     if(items.length===6)grid.classList.add("six");
     return grid;
+  }
+  function academyOutfit(v,r){
+    const args={id:v.id,revision:r.revision},stamp=serial;
+    const dialog=el("dialog",null,{class:"ward-dialog wardrobe-post hs-ward-post","aria-label":"学院装扮投稿"});
+    const head=node("header",""), close=button("关闭",()=>dialog.close());
+    const panel=node("div","ward-post-fields"), status=node("p","ward-status"), actions=node("footer","");
+    const grid=node("div","ward-post-grid"), label=data.spec.types.find(t=>t.id===v.type).name;
+    const live=()=>dialog.open&&stamp===serial;
+    let busy=false,info,username,session;
+    const send=(action,extra={})=>call(action,{...args,session,...extra});
+    head.append(node("h2","","学院装扮投稿"),close);
+    status.setAttribute("role","status");
+    for(const slot of data.spec.slots){
+      const pic=node("figure","");
+      pic.append(image(skinUrl(r.assets[slot.key]),slot.label),node("figcaption","",slot.label));
+      grid.append(pic);
+    }
+    dialog.append(head,node("strong","",v.pet+"  ·  "+v.name+"  /  "+label+"  ·  本机 v"+r.revision),grid,panel,status,actions);
+    root.append(dialog);dialog.showModal();
+    const disconnect=()=>{if(session)send("hsclose").catch(()=>{});session=null;};
+    dialog.oncancel=e=>{if(busy)e.preventDefault();};
+    dialog.onclose=()=>{disconnect();dialog.remove();};
+    function note(message,bad=false){
+      status.textContent=message;status.classList.toggle("ward-error",bad);
+    }
+    function command(title,fn,kind="secondary"){
+      return button(title,async()=>{
+        if(busy||!live())return;
+        busy=true;
+        const buttons=[...dialog.querySelectorAll("button,input,select,textarea")].filter(e=>!e.disabled);
+        buttons.forEach(e=>e.disabled=true);
+        try{await fn();}
+        catch(e){note(e.message==="fetch failed"?"学院暂时无法连接。请检查网络后刷新状态，原作与进度已保留。":e.message,true);}
+        finally{buttons.forEach(e=>e.disabled=false);busy=false;}
+      },kind);
+    }
+    function consent(parent,text){
+      const row=node("label","ward-post-consent"),box=el("input",null,{type:"checkbox"});
+      row.append(box,document.createTextNode(text));parent.append(row);return box;
+    }
+    const secret=()=>el("input",null,{type:"password",placeholder:"学院密码","aria-label":"学院密码",autocomplete:"off",maxlength:1024});
+    function login(){
+      disconnect();
+      const user=el("input",null,{type:"text",placeholder:"本人学院主账号","aria-label":"学院主账号",autocomplete:"off"});
+      const credential=secret(),fields=node("div","hs-ward-log");
+      fields.append(user,credential);
+      const explain=node("p","","在 "+info.origin+" 核对本人原作。账号密码不保存，关闭后断开。");
+      panel.replaceChildren(explain,fields);
+      const legal=node("div","hs-ward-links");
+      for(const [title,href] of [["用户协议","/terms.html"],["隐私政策","/privacy.html"]])
+        legal.append(el("a",title,{href:info.origin+href,target:"_blank",rel:"noopener noreferrer"}));
+      panel.append(legal);
+      const agree=consent(panel,"我已阅读并同意学院用户协议和隐私政策。");
+      note("只匹配本人已审核通过且原图一致的作品，不会新建宠物。");
+      actions.replaceChildren(command("连接学院账号",async()=>{
+        if(!user.value.trim()||!credential.value||!agree.checked)return note("请填写主账号和密码，并勾选协议。",true);
+        note("正在核对本人原作…");
+        const password = credential.value;
+        const req=send("hslogin",{username:user.value.trim(),password,accepted:true,policy:info.seal});
+        credential.value="";
+        const result=await req;
+        session=result.session;username=result.username;
+        if(!live()){disconnect();return;}
+        show(result.items);
+      },"primary"));
+    }
+    function show(items,picked){
+      if(!live())return;
+      const account=node("div","ward-post-user");
+      account.append(node("strong","",username+"  ·  学院主账号"),command("切换账号",login));
+      panel.replaceChildren(account);
+      actions.replaceChildren(command("刷新状态",async()=>show((await send("hslist")).items,picked)));
+      if(!items.length)return note("没有匹配的本人原作。请核对账号和五张定稿图，历史公开宠物需先确认归属。",true);
+      if(items.length>1){
+        const select=el("select",null,{"aria-label":"选择学院原作"});
+        select.append(option("","选择要绑定的原作"),...items.map(p=>option(p.originalId,p.name+" · "+p.originalId)));
+        select.value=picked||"";
+        select.onchange=()=>show(items,select.value);panel.append(select);
+        if(!select.value)return note("找到多条原作，请按平台编号选择。");
+      }
+      const p=items.length===1?items[0]:items.find(x=>x.originalId===picked);
+      picked=p.originalId;
+      const body={originalId:picked,seal:p.seal};
+      const detail=node("div","ward-post-detail");
+      const states={new:"新装扮",revise:"修改后再投",draft:"私人草稿",pending:"待审核",approved:"审核通过 · 未公开",rejected:"已退回",conflict:"位置已占用"};
+      const progress=node("strong","",states[p.state]+"  ·  "+p.count+" / 5");
+      const meter=el("progress",null,{max:5,value:p.count,"aria-label":"已回读的形态图"});
+      const proof=node("details","ward-post-receipt");
+      proof.append(node("summary","","学院原作与装扮回执"),node("p","","原作 "+picked),
+        node("p","","原作版本 "+p.version));
+      if(p.id)proof.append(node("p","","装扮 "+p.id+" · 修订 "+p.revision));
+      if(p.submittedAt)proof.append(node("p","","送审时间 "+new Date(p.submittedAt).toLocaleString()));
+      detail.append(progress,meter,proof);panel.append(detail);
+      if(p.reason)detail.append(node("p","ward-post-reason",p.reason));
+      if(["new","revise"].includes(p.state)||p.state==="draft"&&p.count<5){
+        const source=el("textarea",null,{maxlength:240,placeholder:"请注明真实创作方式、工具或授权来源","aria-label":"素材来源",rows:2});
+        source.value=p.source;source.readOnly=!!p.source;
+        const credential=secret();credential.placeholder="再次验密，授权本次保存";
+        detail.append(source,credential);
+        const allowed=consent(detail,"我有权上传此装扮，授权本次补齐五张图，仅保存私人草稿。");
+        note("本次授权限这一套图片，15 分钟内有效。原作和视频保持不变。");
+        actions.append(command(p.state==="draft"?"续传剩余图片":"仅保存私人草稿",async()=>{
+          if(!allowed.checked||!credential.value||source.value.trim().length<3)return note("请填写来源、确认授权并验密。",true);
+          const password = credential.value;
+          const wait=send("hsdraft",{...body,authorized:true,password,source:source.value.trim()});
+          credential.value="";note("正在按形态保存。若中断，请先刷新状态。");
+          const timer=setInterval(async()=>{
+            try{const x=await send("hsprogress");if(x.count>=p.count){meter.value=x.count;progress.textContent="已回读 "+x.count+" / 5";}}catch{}
+          },900);
+          try{const saved=await wait;show([saved],picked);}
+          finally{clearInterval(timer);}
+        },"primary"));
+      }else if(p.state==="draft"){
+        const policy=node("details",""),terms=info.agreement;
+        policy.append(node("summary","","投稿协议 · "+terms.version),...terms.paragraphs.map(t=>node("p","",t)));
+        detail.append(node("p","","来源 · "+p.source),policy);
+        const agreed=consent(detail,"我已核对五张图及素材来源，同意投稿协议并送交学院审核。");
+        note("已存为私人草稿。现在关闭可稍后再送审。");
+        actions.append(command("确认送审",async()=>{
+          if(!agreed.checked)return note("请先核对图片及投稿协议。",true);
+          note("正在逐张核对服务器图片与原稿…");
+          show([await send("hssubmit",{...body,accepted:true})],picked);
+        },"primary"));
+      }else note(({pending:"已交学院审核。可随时回来刷新结果。",approved:"已完成装扮审核，暂未开放线上穿戴。",rejected:"请根据退回说明另存新版，原稿继续保留。"})[p.state]||"请先核对原版本。");
+    }
+    async function prepare(){
+      note("正在检查学院是否开放单套装扮投稿…");
+      actions.replaceChildren(command("重新连接",prepare));
+      try{info=await send("hspolicy");if(live())login();}
+      catch(e){note(e.message==="fetch failed"?"学院暂时无法连接。请检查网络后刷新状态，原作与进度已保留。":e.message,true);}
+    }
+    prepare();
   }
   function classOutfit(v,r){
     const args={id:v.id,revision:r.revision},stamp=serial;
