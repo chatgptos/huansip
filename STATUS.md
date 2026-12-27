@@ -1,12 +1,12 @@
 # CREATURE WORKSHOP · 当前状态
 
-**S2 / P3-07 进行中。** 按负责人指令，S1 Class 已移交另一台电脑发布，未收到线上验收回执。0.6.0-rc.1 已在原制造机实现宠物档案、两站只读反馈与趋势，待实机登录验收，不自动进入 S3。统一来源 chatgptos/huansip 的 codex/huansip-p3-workbench。
+**S2 / P3-07 进行中。** 0.6.0-rc.2 已在原工作台打通 Class 公开目录，10:00 读到 78 份公开在架作品，3,523 个爱心、5 次预约。该总数不能推断新投稿数量。S1 Class 发布由另一台电脑负责，生产回执待回填。真实账号、学院权限与跨日数据待验，S3 未启动。统一来源 chatgptos/huansip 的 codex/huansip-p3-workbench。
 
 **2026-12-27 · [Class 投稿与审核](docs/p3/S1-UPLOAD.md)**　正式基线 e530e84 已接收，Class 独立分支 c8c961b 完成专用投稿、一次送审和批量审核。隔离验证已通过，生产尚未发布。制造机 rc.4 仅保存私稿，在同账号的 Class「我的作品」接续。白芒原任务保持暂停。
 
 **学院**　原窗口仅核对导出，青竹狸暂停。
 
-**S2 候选**　[0.6.0-rc.1](releases/s2/README.md)，程序 fd024cd，已解压隔离验证。Git 发行提交包含软件和台账，不代表已替换 13121。
+**S2 候选**　[0.6.0-rc.2](releases/s2/README.md)，程序 097abc0，已解压隔离验证。Git 发行提交包含软件和台账，不代表已替换 13121。
 
 **S1 原双机候选**　[0.5.0-rc.4 Windows ZIP](releases/s1/huansip-0.5.0-rc.4-53c47615f58f.zip) · [安装及回退](releases/s1/README.md) · 程序 `53c47615f58f773eb7e25c471cce57551aef0e2a`。已在学院机隔离解压验证，素材机使用结果待回传。
 
