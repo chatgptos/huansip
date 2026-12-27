@@ -66,7 +66,7 @@ def gather(commit, dependency):
     check(ALLOWED.issubset(files) and {"scripts/studio.cjs","scripts/launch.cjs","scripts/lib/runtime.cjs",
           "scripts/lib/class-batch.cjs","scripts/class-pack.py","scripts/lib/publish-task.cjs",
           "scripts/lib/class-drafts.cjs","scripts/academy-agent.cjs","scripts/lib/academy-owner.cjs",
-          "scripts/lib/insight-sources.cjs","scripts/lib/pet-insights.cjs","scripts/lib/official-window.cjs",
+          "scripts/lib/insight-sources.cjs","scripts/lib/pet-insights.cjs","scripts/lib/wardrobe.cjs","scripts/lib/skin-specs.cjs","scripts/skin-check.py","scripts/lib/official-window.cjs",
           "references/agent-submission.md"}.issubset(files), "Missing source files")
     package=json.loads(files["package.json"])
     lock=json.loads(files["package-lock.json"])
@@ -93,7 +93,7 @@ def gather(commit, dependency):
             check(name not in files, "Duplicate dependency entry")
             files[name]=tar.extractfile(item).read()
     check(json.loads(files[module+"package.json"])["version"]==dep["version"] and module+"LICENSE" in files,"Bad dependency")
-    manifest={"channel":"S2-candidate","petInsights":1,"version":package["version"],"commit":commit,
+    manifest={"channel":"S3-candidate","skins":1,"petInsights":1,"version":package["version"],"commit":commit,
               "source":package["repository"]["url"],"branch":BRANCH, "launcher":ENTRY, "port":13121,
               "lockSha256":sha(files["package-lock.json"]),"playwrightCore":dep["version"],
               "node":package["engines"]["node"],"classDrafts":1,"academyPackage":1,

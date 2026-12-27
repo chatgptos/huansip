@@ -38,6 +38,9 @@ node scripts/studio.cjs class-batchstatus [--task 批次号]
 node scripts/studio.cjs class-batchstart --task 批次号 --digest SHA256 [--wait]
 Class 命令连接同一工作台服务，需在发布中心连接账号并授权指定作品或批次才可上传。
 node scripts/studio.cjs list | show --id ID | next [--id ID]
+
+node scripts/studio.cjs skin-list --id ID | skin-save --id ID --input skin.json
+node scripts/studio.cjs skin-claim --id ID --input task.json | skin-finish --id ID --input task.json
 node scripts/studio.cjs claim --id ID --json '{"jobId":"...","worker":"..."}'
 node scripts/studio.cjs work --worker AI_NAME [--id ID] [--kind image]
 node scripts/studio.cjs heartbeat | finish --input worker-progress.json
@@ -165,6 +168,8 @@ async function serve() {
   const drafts = new (require("./lib/class-drafts.cjs").ClassDrafts)(home);
 
   const insights = new (require("./lib/pet-insights.cjs").PetInsights)(store,drafts);
+
+  const skins = new (require("./lib/wardrobe.cjs").Wardrobe)(store);
   const csrf = crypto.randomBytes(24).toString("hex"),
     capabilities = doctor(),
     mime = {
@@ -241,6 +246,16 @@ async function serve() {
           req.headers["x-studio-csrf"] !== csrf)
       )
         fail("本地操作验证失败，请从工作台操作", 403);
+      const skinFile = /^\/skin-media\/([a-f0-9]{64}\.(?:webp|png))$/.exec(route);
+      if (["GET","HEAD"].includes(req.method) && skinFile)
+        return file(req,res,skins.file(skinFile[1]));
+      const skin = /^\/api\/skins\/v1\/([a-z]+)$/.exec(route);
+      if (req.method==="POST" && skin) {
+        try {
+          const body=await readBody(req,skin[1]==="save"?42*1024*1024:4096);
+          return json(res,200,await skins.dispatch(skin[1],body));
+        } catch (error) { error.skin=true; throw error; }
+      }
       const stats = /^\/api\/insights\/v1\/([a-z]+)$/.exec(route);
       if (req.method === "POST" && stats) {
         const result = await insights.dispatch(stats[1], await readBody(req, 2048));
@@ -250,6 +265,8 @@ async function serve() {
       if (req.method === "POST" && draft) {
         const result = await drafts.dispatch(draft[1], await readBody(req, draft[1] === "images" ? 15 * 1024 * 1024 : undefined),
           req.headers["x-studio-client"] === "cli" ? "cli" : "ui");
+
+        if(draft[1]==="validate" && result.rows?.length===20)skins.remember(result);
         return json(res, 200, result);
       }
       if (req.method === "GET" && route === "/api/state")
@@ -364,7 +381,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",
@@ -383,7 +400,7 @@ async function serve() {
         const request_id=crypto.randomUUID();
         const status=Number.isInteger(e.status) && e.status>=400 && e.status<=599 ? e.status : 400;
         const error=e.code || e instanceof SyntaxError ? "请检查操作参数、文件权限或可用空间" : e.message;
-        json(res,status,{error, request_id, ...(e.insight ? {code:"PET_DATA_"+status} : {})});
+        json(res,status,{error, request_id, ...(e.insight ? {code:"PET_DATA_"+status} : e.skin ? {code:"SKIN_"+status} : {})});
       }
       else res.destroy();
     }
@@ -412,6 +429,12 @@ async function serve() {
 }
 (async () => {
   if (cmd === "serve") return serve();
+  if (cmd.startsWith("skin-")) {
+    const {Wardrobe,cliRows}=require("./lib/wardrobe.cjs");
+    const action=cmd.slice(5), payload=input();
+    if (action==="save")payload.rows=cliRows(payload.files);
+    return out(await new Wardrobe(store).dispatch(action,{...payload,projectId:id}));
+  }
   if (cmd === "academy-check") return out(await require("./lib/academy-check.cjs").checkEdition(store, id));
   if (cmd.startsWith("class-")) {
     const { runClass } = require("./lib/class-cli.cjs");

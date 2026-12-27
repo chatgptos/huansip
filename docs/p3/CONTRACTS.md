@@ -1,3 +1,17 @@
+# S3 · P3-02、03、04 · 本机皮肤 v1
+
+沿用原工作台同源与 CSRF。POST /api/skins/v1/{list,save,wear,reserve,claim,cancel,finish} 只在本机执行，传 projectId。Class 发布中心临时标识为 pack: 加已验证的 20 图清单摘要，重启后需先在原入口重选该份作品。GET /skin-media/摘要.扩展名 仅返回已入档并校验的图片。错误返回 SKIN_状态码、request_id 和原因。409 先读取当前版本，423 等待校验完成。
+
+- list 返回 spec、variants、selected、本地使用记录 uses、requests、可关联的另一站皮肤 linkable。学院五形态沿用原作分级，Class 为十个真实等级。类型按平台配置，未列类型不接受。不同站仅本人指定 linkId 时共用皮肤 ID，素材与版本各自保存。
+- save 传 target、type、name、author、category、note、rights=local-preview、revision=0、rows（slot、format、base64）。已有皮肤传 id 和当前 revision，只补选定槽。图片先解码校验、拒绝重复像素，按 SHA-256 复用字节，原版本不可覆盖。缺图可存档，不得设为默认试穿。
+- wear 传 id 与 revision 只记录本机默认试穿，id=null 恢复原装。reserve 用 id、revision、detail、due（年月日），claim 用 requestId、worker，cancel / finish 用 requestId。只登记本机协作，不代表平台授权。一次只允许一个未完预约，认领后需补缺并另存新版才能完成。
+
+原 CLI 使用 skin-list、skin-save 等同名动作及 --id。skin-save 的 --input 文件以 files 代替 rows。示例只存一张蛋形态，后续在原档补图。
+
+```json
+{"target":"academy","name":"新衣","author":"创作者","category":"日常","type":"skin2","note":"自有原图","rights":"local-preview","revision":0,"files":[{"slot":"egg","file":"1_egg.webp"}]}
+```
+
 # S2 · P3-07 数据中心 v1
 
 **单宠与问题。** 原工作台用来源、作品 ID、localId 与当前授权读数做内存关联。只显示当前已核验的 Class 本人作品与学院可见条目，保留同站多个作品的独立条目。POST /api/insights/v1/feedback 接受 platform=academy、run，需当前窗口、未过期管理员读取资格，并在官方窗口重新核验身份后由学院接口判权。返回独立的 at 与最多 20 条结构化摘要，不重读目录、不续期、不写统计。五秒内重复请求返回 429，换号或管理权限失效时移除资格。待跟进仅含最近一次读取内该宠物的 open、reviewing。未读取或无权限时不显示。兼容旧版 collect 的 withFeedback 参数。
