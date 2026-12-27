@@ -9,6 +9,19 @@ function reject(reason, status=422) {
   throw Object.assign(new Error(reason), {status, insight:true});
 }
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+
+// One registration controls the site field, numeric whitelist and workbench label.
+// Unavailable counters stay null. Account totals do not belong to a single work.
+const indicators={
+  classroom:{support:["support_count","爱心"],reservations:["reservation_count","预约"]},
+  academy:{likes:["likeCount","喜欢"]},
+};
+function measure(platform,row) {
+  return Object.fromEntries(Object.entries(indicators[platform]).map(([key,[field]])=>[key,count(row[field])]));
+}
+function metricLabels(platform) {
+  return Object.fromEntries(Object.entries(indicators[platform]).map(([key,[,label]])=>[key,label]));
+}
 const clean = (text, max=100) => typeof text === "string" ?
   text.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").trim().slice(0,max) : "";
 const id32 = /^[0-9a-f]{32}$/;
@@ -29,7 +42,7 @@ function classRow(row) {
     review:category(row.review_status,["draft","pending","preview","published","rejected","withdrawn"]),
     visibility:category(row.visibility,["private","preview","published","hidden","withdrawn"]),
     live: typeof row.live === "boolean" ? row.live : null,
-    values:{support:count(row.support_count), reservations:count(row.reservation_count)},
+    values:measure("classroom",row),
   };
 }
 
@@ -133,7 +146,7 @@ function academyRows(response) {
     rows.push({id:row.id,name:label(row),series:clean(row.series),
       version:clean(row.edition),family:clean(row.familyId,128),
       visibility:row.previewOnly===true?"preview":"catalog",
-      values:{likes:count(row.likeCount)}});
+      values:measure("academy",row)});
   }
   return rows;
 }
@@ -208,4 +221,4 @@ class AcademyInsights {
       feedbackError:withFeedback && !feedback ? (data.isAdmin ? "反馈暂时无法读取" : "仅学院管理员可读取反馈摘要") : null};
   }
 }
-module.exports={ClassInsights,ClassPublicInsights,AcademyInsights,reject,academyRows,issues,inAcademy};
+module.exports={metricLabels,ClassInsights,ClassPublicInsights,AcademyInsights,reject,academyRows,issues,inAcademy};

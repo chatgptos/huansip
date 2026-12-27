@@ -254,3 +254,92 @@ test("a Class upload starting during pagination cancels remaining public reads",
   assert.equal(reads,1);
   assert(!fs.existsSync(f.dir));
 });
+
+test("Same-day comparison uses only the last complete list, never popularity brought by new rows",async t=>{
+  const f=setup(t);
+  let items=[publicItem,{...publicItem,id:"b".repeat(32),support_count:100},
+    {...publicItem,id:"c".repeat(32),support_count:null,reservation_count:3}];
+  f.sources.classPublic=new ClassPublicInsights(f.drafts,async()=>response(items));
+  const collect=()=>f.center.dispatch("collect",pub);
+  const one=await collect();
+  assert.equal(one.sample.from,null);
+  assert.equal(one.rows[0].change,null);
+  assert.deepEqual(one.metrics,{support:"爱心",reservations:"预约"});
+  f.step(61000);
+  items=[{...publicItem,support_count:8,reservation_count:1},
+    {...items[2],support_count:10,reservation_count:5},
+    {...publicItem,id:"d".repeat(32),support_count:500}];
+  const two=await collect();
+  assert.equal(two.sample.from,one.at);
+  assert.equal(two.sample.matched,2);
+  assert.equal(two.sample.entered,1);
+  assert.equal(two.sample.missing,1);
+  assert.deepEqual(two.sample.counters.support,{matched:1,net:-2,increased:0,decreased:1});
+  assert.deepEqual(two.sample.counters.reservations,{matched:2,net:3,increased:2,decreased:0});
+  assert.deepEqual(two.rows[0].change,{entered:false,delta:{support:-2,reservations:1}});
+  assert.equal(two.rows[1].change.delta.support,null);
+  assert.equal(two.rows[2].change.entered,true);
+  assert.equal(two.rows[2].change.delta.support,null);
+  assert.equal(two.rows[0].history.length,1);
+  assert.equal((await collect()).readings.length,2);
+  f.step(61000);
+  items=[{...publicItem,id:"b".repeat(32),support_count:200}];
+  const three=await collect();
+  assert.equal(three.rows[0].change.entered,true);
+  assert.equal(three.sample.counters.support.net,null);
+  assert.doesNotMatch(JSON.stringify(three.readings),/同名|public-author|thumbnail|[0-9a-f]{32}/);
+  f.step(61000);
+  items=[];
+  const empty=await collect();
+  assert.equal(empty.sample.missing,1);
+  assert.equal(empty.sample.entered,0);
+  assert.equal(empty.sample.counters.support.net,null);
+});
+
+test("The previous release is readable after restart, failures preserve it and summaries stay bounded",async t=>{
+  const f=setup(t);
+  await f.center.dispatch("collect",classBody);
+  const file=path.join(f.dir,fs.readdirSync(f.dir)[0]);
+  const index=JSON.parse(fs.readFileSync(file,"utf8"));
+  delete index.readings;
+  fs.writeFileSync(file,JSON.stringify(index));
+  const before=f.data();
+  f.step();
+  f.drafts.busy=true;
+  await assert.rejects(f.center.dispatch("collect",classBody));
+  assert.equal(f.data(),before);
+  f.drafts.busy=false;
+  const center=new PetInsights(f.store,f.drafts,f.sources,f.center.clock);
+  let last;
+  for(let i=1;i<=22;i++){
+    f.step();
+    f.remote.support_count=i;
+    last=await center.dispatch("collect",classBody);
+    assert.equal(last.sample.counters.support.net,1);
+    assert.equal(last.readings.length,Math.min(i,20));
+  }
+  assert.equal(last.rows[0].history.length,1);
+  assert.doesNotMatch(f.data(),/private-account|hidden|not for storage/);
+});
+
+test("Academy and Class retain distinct scope, and a changed account has no preceding observation",async t=>{
+  const f=setup(t);
+  await f.center.dispatch("collect",classBody);
+  const first=await f.center.dispatch("collect",academyBody);
+  assert.equal(first.sample.from,null);
+  assert.deepEqual(first.metrics,{likes:"喜欢"});
+  f.step();
+  f.reply.pets[0].likeCount=9;
+  const change=await f.center.dispatch("collect",academyBody);
+  assert.equal(change.sample.counters.likes.net,5);
+  assert.equal(change.sample.counters.likes.matched,1);
+  const primary=await f.center.dispatch("collect",classBody);
+  assert.equal(primary.sample.counters.support.net,0);
+  f.step();
+  const account=f.session.identify.bind(f.session);
+  f.session.identify=async options=>({...await account(options),owner:"other-scope"});
+  const different=await f.center.dispatch("collect",classBody);
+  assert.equal(different.sample.from,null);
+  assert.equal(different.readings.length,1);
+  assert.equal(different.rows[0].change,null);
+});

@@ -7,7 +7,7 @@ const {randomUUID}=require("node:crypto");
 const {idOK,editionPetId}=require("./store.cjs");
 const {saveJSON}=require("./publish-task.cjs");
 const {sha}=require("./class-source.cjs");
-const {ClassInsights,ClassPublicInsights,AcademyInsights,reject}=require("./insight-sources.cjs");
+const {metricLabels,ClassInsights,ClassPublicInsights,AcademyInsights,reject}=require("./insight-sources.cjs");
 const maxBytes=24*1024*1024;
 const lifetime=15*60*1000;
 function fileFor(store, key) {
@@ -54,6 +54,50 @@ function daily(history, row, time) {
   if(row.revision!=null) point.revision=row.revision;
   return [...prior.slice(-89),point];
 }
+// A previous value must come from the immediately preceding complete read.
+// Older history for a temporarily missing work is not a valid comparison.
+function observation(index,platform,rows,time) {
+  const labels=metricLabels(platform);
+  const fields=Object.keys(labels);
+  const previous=new Map();
+  if(index.at) for(const [key,history] of Object.entries(index.history)){
+    const point=history.at(-1);
+    if(point?.at===index.at) previous.set(key,point);
+  }
+  const recent=index.readings??[];
+  if(!Array.isArray(recent) || (recent.length && recent.at(-1).at===index.at &&
+    recent.at(-1).count!==previous.size)) reject("上次统计不完整，保留原文件",409);
+  const comparable=index.at && time>index.at;
+  const counters=Object.fromEntries(fields.map(k=>[k,{matched:0,net:null,increased:0,decreased:0}]));
+  const sample={at:time,count:rows.length,from:comparable?index.at:null};
+  const byId=new Map();
+  if(comparable){
+    let matched=0;
+    for(const row of rows){
+      const last=previous.get("work:"+row.id);
+      if(last) matched++;
+      const delta={};
+      for(const field of fields){
+        const current=row.values[field], prior=last?.values?.[field];
+        const valid=x=>Number.isSafeInteger(x) && x>=0;
+        if(!valid(prior)||!valid(current)){delta[field]=null;continue;}
+        const change=current-prior, stat=counters[field];
+        delta[field]=change;
+        stat.matched++;
+        stat.net=(stat.net??0)+change;
+        if(!Number.isSafeInteger(stat.net)) reject("平台计数超出有效范围",422);
+        if(change>0) stat.increased++;
+        if(change<0) stat.decreased++;
+      }
+      byId.set(row.id,{entered:!last,delta});
+    }
+    Object.assign(sample,{matched,entered:rows.length-matched,missing:previous.size-matched,counters});
+  }
+  // No private names, raw responses, author IDs, images, or withdrawn IDs in the summary.
+  index.readings=[...recent.filter(s=>s.at<time && Date.parse(s.at)>=Date.parse(time)-90*86400000)
+    .slice(-19),sample];
+  return {labels,sample,byId};
+}
 function materialize(store,platform,data,now) {
   const {scope,rows,...info}=data;
   if(!scope) reject("平台身份不完整，未更新档案",401);
@@ -64,6 +108,7 @@ function materialize(store,platform,data,now) {
   const result=store.lock(()=>{
     const file=fileFor(store,key), index=readIndex(file,key);
     if(index.at && time<index.at) reject("请核对本机时间，已保留较新的数据",409);
+    const {labels,sample,byId}=observation(index,platform,rows,time);
     const entries=rows.map(row=>{
       const k="work:"+row.id;
       const points=daily(index.history[k]||[],row,time);
@@ -71,7 +116,7 @@ function materialize(store,platform,data,now) {
       const match=autoLink(profiles,row,platform);
       const manual=Object.hasOwn(index.links,k);
       const localId=manual ? index.links[k] : match;
-      return {...row,history:points,localId:profiles.some(p=>p.id===localId)?localId:null,
+      return {...row,history:points,change:byId.get(row.id)??null,localId:profiles.some(p=>p.id===localId)?localId:null,
         link:manual ? (localId?"manual":"separate") : (match?"edition":null)};
     });
     // Keep historical observations for withdrawn works for the same 90-day window.
@@ -84,7 +129,8 @@ function materialize(store,platform,data,now) {
     index.at=time;
     if(data.contributor) index.contribution=daily(index.contribution||[],data.contributor,time);
     writeIndex(file,index);
-    return {version:1,platform,run,at:time,rows:entries,...info};
+    return {version:1,platform,run,at:time,rows:entries,metrics:labels,sample,
+      readings:index.readings,...info};
   });
   return {result,key};
 }
