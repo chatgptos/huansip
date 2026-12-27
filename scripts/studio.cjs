@@ -40,6 +40,10 @@ Class 命令连接同一工作台服务，需在发布中心连接账号并授�
 node scripts/studio.cjs list | show --id ID | next [--id ID]
 
 node scripts/studio.cjs skin-list --id ID | skin-save --id ID --input skin.json
+
+node scripts/studio.cjs skin-pack --id ID --skin UUID --revision N --confirm-local --out NEW.skin.zip
+node scripts/studio.cjs skin-inspect --id ID --source FILE.skin.zip
+node scripts/studio.cjs skin-receive --id ID --source FILE.skin.zip --digest SHA256 --revision LOCAL_N
 node scripts/studio.cjs skin-claim --id ID --input task.json | skin-finish --id ID --input task.json
 node scripts/studio.cjs claim --id ID --json '{"jobId":"...","worker":"..."}'
 node scripts/studio.cjs work --worker AI_NAME [--id ID] [--kind image]
@@ -252,7 +256,7 @@ async function serve() {
       const skin = /^\/api\/skins\/v1\/([a-z]+)$/.exec(route);
       if (req.method==="POST" && skin) {
         try {
-          const body=await readBody(req,skin[1]==="save"?42*1024*1024:4096);
+          const body=await readBody(req,["inspect","receive","save"].includes(skin[1])?42*1024*1024:4096);
           return json(res,200,await skins.dispatch(skin[1],body));
         } catch (error) { error.skin=true; throw error; }
       }
@@ -381,7 +385,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",
@@ -435,7 +439,22 @@ async function serve() {
     const {Wardrobe,cliRows}=require("./lib/wardrobe.cjs");
     const action=cmd.slice(5), payload=input();
     if (action==="save")payload.rows=cliRows(payload.files);
-    return out(await new Wardrobe(store).dispatch(action,{...payload,projectId:id}));
+    const wardrobe=new Wardrobe(store);
+    if(action==="pack"){
+      const file=opt("--out");
+      if(!file?.endsWith(".zip"))fail("请指定 --out 新文件.skin.zip");
+      const {archive,...result}=await wardrobe.dispatch(action,{projectId:id,id:opt("--skin"),
+        revision:Number(opt("--revision")),confirmLocal:args.includes("--confirm-local")});
+      fs.writeFileSync(file,Buffer.from(archive,"base64"),{flag:"wx",mode:0o600});
+      return out(result);
+    }
+    if(["inspect","receive"].includes(action)){
+      const archive=require("./lib/skin-transfer.cjs").fileData(opt("--source"));
+      const {preview,...result}=await wardrobe.dispatch(action,{projectId:id,archive,
+        confirmDigest:opt("--digest"),revision:action==="inspect"?0:Number(opt("--revision"))});
+      return out(result);
+    }
+    return out(await wardrobe.dispatch(action,{...payload,projectId:id}));
   }
   if (cmd === "academy-check") return out(await require("./lib/academy-check.cjs").checkEdition(store, id));
   if (cmd.startsWith("class-")) {

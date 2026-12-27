@@ -67,7 +67,7 @@ def gather(commit, dependency):
     check(ALLOWED.issubset(files) and {"scripts/studio.cjs","scripts/launch.cjs","scripts/lib/runtime.cjs",
           "scripts/lib/class-batch.cjs","scripts/class-pack.py","scripts/lib/publish-task.cjs",
           "scripts/lib/class-drafts.cjs","scripts/academy-agent.cjs","scripts/lib/academy-owner.cjs",
-          "scripts/lib/insight-sources.cjs","scripts/lib/pet-insights.cjs","scripts/lib/wardrobe.cjs","scripts/lib/skin-specs.cjs","scripts/skin-check.py","scripts/lib/official-window.cjs",
+          "scripts/lib/insight-sources.cjs","scripts/lib/pet-insights.cjs","scripts/lib/wardrobe.cjs","scripts/lib/skin-specs.cjs","scripts/skin-check.py","scripts/lib/skin-transfer.cjs","scripts/skin-transfer.py","scripts/lib/official-window.cjs",
           "references/agent-submission.md"}.issubset(files), "Missing source files")
     package=json.loads(files["package.json"])
     lock=json.loads(files["package-lock.json"])

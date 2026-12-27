@@ -118,3 +118,74 @@ test("six fishing poses are a separate Class preview, never a default outfit or 
   assert.deepEqual(skins.list(data).spec.historyMap,[0,1,1,2,2,3,3,3,4,4]);
   await assert.rejects(skins.save({...data,type:"fishing"}),/平台/);
 });
+
+function baseCopy({data,store}, changed=false) {
+  const {sha}=require("../scripts/lib/media.cjs");
+  store.change(data.projectId,undefined,p=>{
+    p.assets=describe(p).slots.map(({base},n)=>{
+      const buf=Buffer.from(image(base,55+n+Number(changed)).base64,"base64");
+      const file=base+".png";
+      fs.writeFileSync(path.join(path.dirname(store.file(p.id)),file),buf,{flag:"wx"});
+      return {slot:base,file,kind:"image",id:base,sha256:sha(buf)};
+    });
+    return {type:"base"};
+  });
+}
+test("single skin archive travels between workspaces without publishing, migrating defaults, overwriting or duplicating",async t=>{
+  const a=setup(t),b=setup(t),c=setup(t);
+  baseCopy(a);baseCopy(b);baseCopy(c,true);
+  const projectId=a.data.projectId;
+  const before=b.store.read(projectId);
+  const initial=await a.skins.save({...a.data,note:"PRIVATE_NOTE_DO_NOT_COPY",
+    rows:["egg","baby","juvenile","adult","ultimate"].map((s,i)=>image(s,i+1))});
+  const args={projectId,id:initial.id,revision:1,confirmLocal:true};
+  a.skins.update("wear",args);
+  await assert.rejects(a.skins.dispatch("pack",{...args,confirmLocal:false}),/本人|确认/);
+  const result=await a.skins.dispatch("pack",args);
+  assert(!Buffer.from(result.archive,"base64").includes("PRIVATE_NOTE_DO_NOT_COPY"));
+  assert.equal((await a.skins.dispatch("pack",args)).digest,result.digest);
+  const body={projectId,archive:result.archive,revision:0};
+  const info=await b.skins.dispatch("inspect",body);
+  assert.equal(info.preview.length,5);
+  assert.equal(info.revision,0);
+  assert.equal(b.skins.list(body).variants.length,0);
+  assert.equal(fs.existsSync(b.skins.catalog),false);
+  await assert.rejects(c.skins.dispatch("inspect",body),/不匹配/);
+  await assert.rejects(b.skins.dispatch("receive",body),/预览/);
+  body.confirmDigest=info.digest;
+  const imported=await b.skins.dispatch("receive",body);
+  assert.equal(imported.id,initial.id);
+  assert.equal((await b.skins.dispatch("receive",body)).reused,true);
+  assert.equal((await b.skins.dispatch("inspect",body)).existing,1);
+  assert.equal(b.skins.list(body).selected,null);
+  const next=await a.skins.save({...a.data,id:args.id,revision:1,rows:[image("baby",36)]});
+  const revised=await a.skins.dispatch("pack",{...args,revision:next.revision});
+  const other={...body,archive:revised.archive,confirmDigest:revised.digest};
+  await assert.rejects(b.skins.dispatch("receive",other),/预览后/);
+  assert.equal((await b.skins.dispatch("receive",{...other,revision:1})).revision,2);
+  assert.equal((await b.skins.dispatch("receive",body)).revision,1);
+  assert.equal(b.skins.list(body).variants[0].versions.length,2);
+  assert.equal(fs.readdirSync(b.skins.media).length,6);
+  assert.deepEqual(b.store.read(projectId),before);
+  const bad=Buffer.from(revised.archive,"base64");
+  bad[bad.indexOf("skin.json")+43]^=1;
+  await assert.rejects(b.skins.dispatch("inspect",{...body,archive:bad.toString("base64")}),/损坏/);
+  assert.equal(b.skins.list(body).variants[0].versions.length,2);
+});
+test("Class transfer matches original Class drawings, ignores machine ID and never imports as an Academy pet",async t=>{
+  const a=setup(t),b=setup(t);
+  const pack={digest:"d".repeat(64),fields:{name:"甲"},rows:Array.from({length:10},(_,n)=>({slot:"base-"+(n+1),sha256:String(n).repeat(64)}))};
+  a.skins.remember(pack);
+  const projectId="pack:"+pack.digest;
+  const local=await a.skins.save({...a.data,target:"classroom",type:"wizard",projectId,
+    rows:pack.rows.map((_,n)=>image("academy-"+(n+1),n+1))});
+  const pkg=await a.skins.dispatch("pack",{...local,projectId,confirmLocal:true});
+  b.skins.remember({...pack,digest:"a".repeat(64)});
+  const body={projectId:"pack:"+"a".repeat(64),archive:pkg.archive};
+  const seen=await b.skins.dispatch("inspect",body);
+  assert.equal(seen.manifest.files.length,10);
+  assert.equal((await b.skins.dispatch("receive",{...body,revision:0,confirmDigest:seen.digest})).id,local.id);
+  assert.equal(b.skins.list(body).uses.length,0);
+  baseCopy(b);
+  await assert.rejects(b.skins.dispatch("inspect",{...body,projectId:b.data.projectId}),/不匹配/);
+});

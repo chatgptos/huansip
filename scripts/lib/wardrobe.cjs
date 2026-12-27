@@ -99,7 +99,7 @@ class Wardrobe {
     if(sha(fs.readFileSync(f))!==name.split(".")[0])fail("皮肤文件摘要不符",409);
     return f;
   }
-  async save(body) {
+  async save(body,transfer=null) {
     if(this.checking)fail("正在校验另一套皮肤，请稍后重试",423);
     const {projectId,rows,revision,type}=body, p=this.source(projectId), spec=describe(p,type);
     if(body.target!==spec.target||!spec.types.some(t=>t.id===type))fail("皮肤规格与原作平台不符");
@@ -138,6 +138,25 @@ class Wardrobe {
         if(fresh.revision!==p.revision || (fresh.target||"academy")!==spec.target)fail("原作刚刚有变化，请刷新再保存",409);
         const mine=doc.variants.filter(v=>v.projectId===projectId);
         let v=mine.find(v=>v.id===body.id);
+        if(transfer){
+          // Only the verified ZIP reader can supply an imported ID. Never modify another platform or default.
+          const {inspect,manifest:m,digest}=transfer;
+          const other=doc.variants.find(t=>t.id===m.id&&t.projectId!==projectId);
+          v=mine.find(t=>t.id===m.id);
+          if((other&&!v)||(!v&&mine.some(t=>t.name===m.name)))
+            fail("本机已有同名皮肤或其他作品占用该档案，请核对原作品",409);
+          if(v&&["name","author","category","type","target"].some(k=>v[k]!==m[k]))
+            fail("皮肤身份与已有档案冲突，未修改本机版本",409);
+          if(new Set(checked.rows.map(a=>a.pixels)).size!==prepared.length)
+            fail("不同阶段不能重复使用同一幅画面",409);
+          const old=v?.versions.find(r=>prepared.every(row=>r.assets[row.slot.key]?.sha256===row.digest));
+          const current=v?.versions.length||0;
+          if(inspect)return {revision:current,existing:old?.revision||null};
+          if(old)return {version:1,id:v.id,revision:old.revision,reused:true,missing:[]};
+          if(revision!==current)fail("预览后已有新版本，请重新核对",409);
+          if(v?.versions.some(r=>r.imported?.revision>=m.revision&&r.imported.digest!==digest))
+            fail("来源版本已接收或已过期，请从原设备导出更新版本",409);
+        }
         if(body.id&&!v)fail("皮肤与当前作品不匹配",404);
         if(!v){
           if(revision!==0)fail("版本已改变，请刷新后再保存",409);
@@ -159,7 +178,7 @@ class Wardrobe {
               return {version:1,id:existing.id,revision:last(existing).revision,reused:true};
             fail("此宠物已有同名皮肤，请选择已有皮肤补图",409);
           }
-          v={id:sibling?.id||uid(),name,author,category,projectId,pet:p.name,target:spec.target,
+          v={id:transfer?.manifest.id||sibling?.id||uid(),name,author,category,projectId,pet:p.name,target:spec.target,
             type,format:spec.version,slots:spec.slots.map(s=>s.key),versions:[]};
           doc.variants.push(v);
         }
@@ -183,7 +202,8 @@ class Wardrobe {
           }else fs.renameSync(files[i],dest);
         }
         if(!unchanged){
-          v.versions.push({revision:revision+1,at:now(),note,rights:"local-preview",batchKey,assets});
+          v.versions.push({revision:revision+1,at:now(),note,rights:"local-preview",batchKey,assets,
+            ...(transfer?{imported:{digest:transfer.digest,revision:transfer.manifest.revision}}:{})});
           this.write(doc);
         }
         return {version:1,id:v.id,revision:last(v).revision,reused:!!unchanged,
@@ -258,6 +278,8 @@ class Wardrobe {
   dispatch(action,input) {
     if(!input||typeof input!=="object"||Array.isArray(input))fail("皮肤参数无效",400);
     if(action==="list")return this.list(input);
+    if(["pack","inspect","receive"].includes(action))
+      return require("./skin-transfer.cjs").transfer(this,action,input);
     if(action==="save")return this.save(input);
     if(["wear","reserve","claim","cancel","finish"].includes(action))return this.update(action,input);
     fail("未开放此项皮肤操作",404);

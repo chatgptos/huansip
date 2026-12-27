@@ -1,5 +1,19 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+## 单套交接 · 本机 v1
+
+POST /api/skins/v1/pack 使用 projectId、id、revision 和主动确认 confirmLocal=true。只导出已齐全版本的署名、皮肤元数据、按等级和原装图摘要计算的标识、单套 PNG/WebP 原字节和 SHA-256。原图片可能带有嵌入信息，限本人设备，单独核对授权后才可对外分享。无原宠、视频、工作路径、来源备注、审核、密钥和账户。签名或站点审核不能用 SHA-256 代替。
+
+inspect 使用 projectId 和 archive（base64），检查原装、平台、图片位置、格式、完整性及重复。返回 digest、本机当前 revision、可重复使用的 existing 版号与 preview。receive 使用同一文件、projectId、confirmDigest=digest、revision，重新校验并在已有锁内新增本机试穿版。存在同图时定位旧版。分站保存，不能自动跨平台关联。只接受制造机生成的无压缩 31 MiB 以内 ZIP，skin.json 与 5、6 或 10 份图片。不解压到用户路径。仅验证完整性和适配，不授予权利。
+
+同一套底层命令。WORK 为作品所在目录的上级工作区，含 studio.json。该工作区需已有相同原装，Class 临时预检使用当前工作台界面。
+
+```text
+node scripts/studio.cjs skin-pack --workspace WORK --id PET --skin UUID --revision R --confirm-local --out FILE.skin.zip
+node scripts/studio.cjs skin-inspect --workspace WORK --id PET --source FILE.skin.zip
+node scripts/studio.cjs skin-receive --workspace WORK --id PET --source FILE.skin.zip --digest DIGEST --revision LOCAL_N
+```
+
 版本 1 的本机规格注册表在 scripts/lib/skin-specs.cjs。仅接受注册的静态字段。来源用既有维护树的本地快照，统计代表目录记录，不能推断上线或授权。
 
 |配置|核对来源|处理方式|
