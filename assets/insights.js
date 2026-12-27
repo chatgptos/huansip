@@ -17,7 +17,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   let statusFilter="all", movement="all", byline="";
   const isPublic=()=>platform==="classPublic";
   const request=(action,body={},channel=platform)=>api("/api/insights/v1/"+action,channel==="classPublic"?
-    {platform:"classroom",audience:"public"}:{platform,...body});
+    {platform:"classroom",audience:"public"}:{platform:channel,...body});
   const button=(text,fn,cls="secondary")=>{
     const b=el("button",text,{type:"button",class:cls});
     b.onclick=fn;
@@ -71,12 +71,58 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     if(row.visibility==="published" && row.live===true) return "当前版已上架";
     return (stages[row.review]||"状态待核对")+(row.visibility==="published"?" · 有公开版":"");
   }
+  // Only observe the local, short-lived window status. A single explicit click
+  // arms one read. Never poll the remote site, even while a login is pending.
+  let loginPhase="closed", waitUntil=0, watcher, watchId=0;
+  function stopWatch() {
+    watchId++;
+    clearTimeout(watcher);
+    waitUntil=0;
+  }
+  async function checkWindows() {
+    if(!visible || busy) return;
+    clearTimeout(watcher);
+    const id=++watchId;
+    const targets=["academy","classroom"].filter(k=>k===platform || snapshots[k]);
+    let refresh=false, auto=false;
+    await Promise.all(targets.map(async target=>{
+      const snap=snapshots[target];
+      const info=await request("progress",{run:snap?.run},target).catch(()=>null);
+      if(id!==watchId || !visible || busy) return;
+      if(snap && !info?.current) {
+        delete snapshots[target];
+        refresh=true;
+        if(target===platform) {
+          selected=null; statusFilter="all"; movement="all"; page=0;
+          $("search").value="";setOrder();
+          say(info?"连接或账号已变化，已隐藏上次读数。":"无法核对本机连接，已隐藏上次读数。",true);
+        }
+      }
+      if(target!==platform) return;
+      const phase=info?.connection||"closed";
+      if(loginPhase!==phase){loginPhase=phase;refresh=true;}
+      if(!waitUntil) return;
+      if(!info || phase==="closed" || Date.now()>=waitUntil) {
+        say(!info?"本机连接中断，已停止等待。":phase==="closed"?
+          "登录窗口已关闭，未发起读取。":"已停止等待。登录后可手动读取。");
+        waitUntil=0;refresh=true;
+      } else auto=phase==="detected" || phase==="verified";
+    }));
+    if(id!==watchId || !visible || busy) return;
+    if(auto) return action("collect");
+    if(refresh) render();
+    if(waitUntil) watcher=setTimeout(checkWindows,1500);
+  }
+  window.addEventListener("focus",checkWindows);
   function choose(next) {
     if(busy) return;
+    stopWatch();
+    loginPhase="closed";
     platform=next; statusFilter="all"; page=0; selected=null; $("search").value=""; say("");
     movement="all";byline="";
     setOrder();
     render();
+    checkWindows();
   }
   function setOrder(preserve) {
     const sort=$("sort"), selected=preserve?sort.value:"";
@@ -90,6 +136,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     else if(isPublic() && fields.length) sort.value=fields[0][0];
   }
   function forget() {
+    stopWatch();
     clearTimeout(timer);
     snapshots={};byline="";
     $("authors").replaceChildren();
@@ -112,6 +159,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   }
   async function action(kind,body={},target=platform) {
     if(busy) return;
+    stopWatch();
     const ticket=session;
     busy=true;
     const active=platform, previous=snapshots[target];
@@ -134,6 +182,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       if(ticket!==session || !visible) return;
       if(kind==="collect"){
         snapshots[target]=result;
+        if(!readingPublic) loginPhase="verified";
         if(active===target && previous?.run!==result.run) {
           setOrder(!!previous);
           page=0;selected=null;statusFilter="all";movement="all";
@@ -150,14 +199,23 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       } else if(kind==="clear"){
         delete snapshots[target]; selected=null;statusFilter="all";movement="all";byline="";
         say(isPublic()?"已清除本页公开榜。":isClass()?"已清除本页数据。原发布中心的登录窗口保持打开。":"已关闭学院登录窗口。");
-      } else say("请在官方窗口完成登录，然后点击「读取数据」。");
+        if(!isClass()) loginPhase="closed";
+      } else if(kind==="open") {
+        loginPhase="waiting";
+        waitUntil=Date.now()+2*60*1000;
+        say("请在官方窗口登录。两分钟内识别到登录后只读取一次。");
+      }
     } catch(e) {
       if(ticket===session){
         say(e.message+(previous && readingPublic?" 仍显示上次公开读数。":""),true);
       }
     } finally {
       clearInterval(monitor);
-      if(ticket===session){busy=false;render();}
+      if(ticket===session){
+        busy=false;render();
+        if(kind==="open" && waitUntil) watcher=setTimeout(checkWindows,1200);
+        else if(!readingPublic && kind==="collect" && !current()) checkWindows();
+      }
     }
   }
   const compareLabels={all:"全部",live:"当前版在架",other:"另有公开版",preview:"公开预览",
@@ -281,14 +339,29 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     if(local()) return;
     if(isPublic()) return catalog(box,s);
     const intro=div("pi-source"), copy=div("pi-copy"), controls=div("pi-controls");
-    copy.append(el("strong",isClass()?"Class · 我的作品":"幻兽学院 · 可见宠物"),
-      note(s?"更新于 "+when(s.at):isClass()?"使用发布中心的登录窗口。只读取本人数据。":"在学院窗口登录后，按需读取喜欢数。"));
-    controls.append(button("打开登录",()=>action("open")),
-      button(s?"更新数据":"读取数据",()=>action("collect"),"primary"));
+    const heading=div("pi-login");
+    const connected=loginPhase==="detected" || loginPhase==="verified";
+    const mode=s?"verified":waitUntil?"waiting":loginPhase;
+    const label={closed:"未连接",waiting:waitUntil?"等待登录":"窗口已打开",
+      detected:"待验证",verified:"已验证",expired:"请重新登录"}[mode];
+    heading.append(el("strong",isClass()?"Class · 我的作品":"幻兽学院 · 可见宠物"),
+      el("span",label,{class:"pi-session "+mode}));
+    copy.append(heading,note(s?"更新于 "+when(s.at): waitUntil?
+      "在官方窗口完成登录。如果没有自动读取，请点「我已登录，读取数据」。":
+      isClass()?"使用发布中心的官方窗口，只读取本人的作品和贡献。":"前往学院登录，读取可见宠物的喜欢数。管理员可另选反馈摘要。"));
+    if(s || (connected && !waitUntil)) {
+      controls.append(button(s?"更新数据":"读取数据",()=>action("collect"),"primary"));
+    } else {
+      if(!waitUntil) controls.append(button("登录并读取",()=>action("open"),"primary"));
+      if(loginPhase!=="closed") controls.append(button("我已登录，读取数据",()=>action("collect"),waitUntil?"primary":"secondary"));
+      if(waitUntil) controls.append(button("停止等待",()=>{
+        stopWatch();say("已停止自动读取，登录窗口保持打开。");render();
+      }));
+    }
     if(s?.contributor) controls.append(button("核对公开状态",()=>action("collect",{},"classPublic")));
     if(!isClass() && s?.admin)
       controls.append(button("读取反馈摘要",()=>action("collect",{withFeedback:true})));
-    if(s || !isClass()) controls.append(button(isClass()?"清除显示":"关闭连接",()=>action("clear")));
+    if(s || (!isClass() && loginPhase!=="closed")) controls.append(button(isClass()?"清除显示":"关闭连接",()=>action("clear")));
     intro.append(copy,controls);
     box.append(intro);
     if(s?.contributor) {

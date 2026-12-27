@@ -344,3 +344,66 @@ test("Academy and Class retain distinct scope, and a changed account has no prec
   assert.equal(different.readings.length,1);
   assert.equal(different.rows[0].change,null);
 });
+
+function observedTab(page={}) {
+  const {EventEmitter}=require("node:events");
+  const {watchLogin}=require("../scripts/lib/official-window.cjs");
+  const main={};
+  const tab=Object.assign(new EventEmitter(),page,{mainFrame:()=>main});
+  watchLogin(tab,official);
+  function signal(route="login", status=200, origin=official, frame=main, method="POST") {
+    tab.emit("response",{url:()=>origin+"/api/auth/"+route,request:()=>({frame:()=>frame,method:()=>method}),
+      ok:()=>status===200,status:()=>status});
+  }
+  return {tab,signal};
+}
+test("Window signals do not prove authorization, logout or another sign-in invalidates the run",async t=>{
+  const f=setup(t);
+  const {tab,signal}=observedTab(f.sources.academy.page);
+  f.sources.academy.page=tab;
+  const status=run=>f.center.dispatch("progress",{...academyBody,run});
+  for(const args of [["login",401],["login",200,"https://example.org"],["login",200,official,{}],
+    ["login",200,official,undefined,"GET"],["me",200]]){
+    signal(...args);
+    assert.equal((await status()).connection,"waiting");
+  }
+  signal();
+  assert.equal((await status()).connection,"detected");
+  assert.deepEqual(f.calls,[]);
+  assert.equal(fs.existsSync(f.dir),false);
+  const {run}=await f.center.dispatch("collect",academyBody);
+  assert.equal((await status(run)).connection,"verified");
+  assert.equal((await status(run)).current,true);
+  assert.equal((await status("stale")).current,false);
+  signal("logout");
+  assert.equal((await status(run)).connection,"expired");
+  signal();
+  assert.equal((await status(run)).current,false);
+  await assert.rejects(f.center.dispatch("link",{...academyBody,run,workId:aid,projectId:"fox"}),e=>e.status===409);
+  tab.isClosed=()=>true;
+  assert.equal((await status(run)).connection,"closed");
+});
+test("Auth change during a read cancels snapshot persistence, before any work is linked",async t=>{
+  const f=setup(t);
+  const {tab,signal}=observedTab(f.sources.academy.page);
+  f.sources.academy.page=tab;
+  tab.evaluate=async()=>{signal();return f.reply;};
+  await assert.rejects(f.center.dispatch("collect",academyBody),e=>e.status===401);
+  assert.equal(fs.existsSync(f.dir),false);
+});
+test("A failed login or denied list is not reported as a successful read or a platform error body",async t=>{
+  const f=setup(t);
+  const {tab,signal}=observedTab(f.sources.academy.page);
+  f.sources.academy.page=tab;
+  signal();
+  const evaluate=tab.evaluate;
+  tab.evaluate=async()=>({error:401,detail:"private-details"});
+  await assert.rejects(f.center.dispatch("collect",academyBody),e=>e.status===401 && /登录/.test(e.message));
+  assert.equal((await f.center.dispatch("progress",academyBody)).connection,"expired");
+  signal();
+  tab.evaluate=evaluate;
+  await f.center.dispatch("collect",academyBody);
+  f.session.identify=async()=>{throw Object.assign(Error("private-details"),{status:403});};
+  await assert.rejects(f.center.dispatch("collect",classBody),e=>e.status===403 && /Class/.test(e.message) && !e.message.includes("private-details"));
+  assert.equal((await f.center.dispatch("progress",classBody)).current,false);
+});

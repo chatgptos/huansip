@@ -22,6 +22,9 @@ ClassPublicInsights.prototype.collect=async function(progress) {
 };
 ClassSession.prototype.ready=function(){return !!this.testActive;};
 ClassSession.prototype.open=async function(){ this.testActive=true; return {opened:true}; };
+ClassSession.prototype.testLogin={phase:"detected"};
+const {ClassInsights}=require(path.join(root,"scripts/lib/insight-sources.cjs"));
+ClassInsights.prototype.connection=function(){return this.drafts.api.testLogin;};
 ClassSession.prototype.request=async function(route, method="GET"){
   assert.equal(method,"GET");
   if(route==="/auth/me") return {user:{id:1,username:"mock-s2"}};

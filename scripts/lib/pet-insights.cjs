@@ -158,8 +158,18 @@ class PetInsights {
     const channel=publicCatalog?"classPublic":platform;
     const source=this.sources[channel];
     const task=this.tasks.get(channel);
-    if(action==="progress") return {version:1,platform,state:task?.state||"idle",
-      done:task?.done??0,total:task?.total??null,ready:!!source.ready()};
+    const connection=source.connection?.();
+    if(action==="progress") {
+      const ready=!!source.ready();
+      const ticket=this.runs.get(channel);
+      const valid=ready && ticket && ticket.connection===connection && ticket.until>this.clock();
+      return {version:1,platform,state:task?.state||"idle",
+        done:task?.done??0,total:task?.total??null,ready,
+        ...(!publicCatalog && {
+          connection:!ready?"closed":valid?"verified":connection?.phase||"waiting",
+          current:!!valid && ticket.id===body.run
+        })};
+    }
     if(task?.state==="reading") reject("该平台正在读取，请勿重复操作",409);
     if(action==="link") return this.link(platform,body);
     if(action==="clear") {
@@ -179,7 +189,11 @@ class PetInsights {
     const current={state:"reading",started:action==="collect"?this.clock():task?.started};
     this.tasks.set(channel,current);
     try {
-      if(action==="open") return await source.open();
+      if(action==="open") {
+        const result=await source.open();
+        current.state="opened";
+        return result;
+      }
       this.runs.delete(channel);
       if(!source.ready()) {
         current.started=null; // Nothing left the machine. Login should allow an immediate first read.
@@ -187,22 +201,32 @@ class PetInsights {
       }
       const data=await source.collect((done,total)=>Object.assign(current,{done,total}),
         withFeedback);
-      if(!source.ready()) reject("登录窗口已关闭，未保存快照",401);
+      if(!source.ready() || source.connection?.()!==connection)
+        reject("登录窗口或账号已变更，请重新读取",401);
       const now=this.clock();
       const {result,key}=materialize(this.store,platform,data,now);
       if(publicCatalog) {
         current.snapshot=result;
         return result;
       }
-      this.runs.set(channel,{id:result.run,key,until:now+lifetime,
+      if(connection) connection.phase="detected";
+      this.runs.set(channel,{id:result.run,key,connection,until:now+lifetime,
         works:new Set(result.rows.map(row=>row.id))});
       current.canReadFeedback=data.admin===true && !withFeedback;
       return result;
     } catch(err) {
       current.state="failed";
-      if(err.insight && ![401,403].includes(err.status)) throw err;
+      if(err.loginPage) reject(err.message,err.status);
+      if(err.status===401 && !publicCatalog) {
+        if(connection && connection===source.connection?.() && connection.phase==="detected")
+          connection.phase="expired";
+        current.started=null;
+      }
+      if(err.insight) throw err;
       const status=[401,403,409,423,429].includes(err.status)?err.status:502;
-      const reason=({401:"请在官方窗口登录后再更新",403:"当前账号没有读取权限",
+      const reason=({401:"请在官方窗口登录或重新登录，再读取数据",
+        403:publicCatalog?"公开目录访问受限，请稍后再试":platform==="classroom"?
+          "Class 拒绝读取，请核实账号的创作权限和平台访问限制":"学院拒绝读取，请核实账号权限和平台访问限制",
         409:"数据已变化，请重新核对",423:"工作区正在保存，请稍后再试",429:"平台限流，请稍后再试"})[status];
       reject(reason || (action==="open"?"登录窗口未打开，请检查 Edge 和网络":"读取未完成，未覆盖上次快照，请检查平台连接"),status);
     } finally {
@@ -212,7 +236,8 @@ class PetInsights {
   link(platform,{run,workId,projectId}) {
     const ticket=this.runs.get(platform);
     if(!ticket || ticket.id!==run || !ticket.works.has(workId) ||
-       ticket.until<=this.clock() || !this.sources[platform].ready())
+       ticket.until<=this.clock() || !this.sources[platform].ready() ||
+       ticket.connection!==this.sources[platform].connection?.())
       reject("本次读取已失效，请先更新该平台",409);
     return this.store.lock(()=>{
       if(projectId!==null && (!idOK(projectId) || !localProfiles(this.store).some(p=>p.id===projectId)))

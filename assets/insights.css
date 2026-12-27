@@ -55,6 +55,13 @@ main:has(#insight-panel:not([hidden])) #notice:empty{display:none}
 #pi-source details{border:none;margin-top:0;padding:0}
 .pi-source,.pi-controls{flex-wrap:wrap}
 .pi-source .pi-copy{min-width:200px}
+
+.pi-login{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:4px}
+.pi-session{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:4px 9px;color:#65567d;background:#f3eff9;font-size:12px;font-weight:600}
+.pi-session:before{content:"";height:6px;width:6px;border-radius:50%;background:currentColor}
+.pi-session.verified{color:#21644f;background:#e4f6ef}
+.pi-session.waiting,.pi-session.detected{color:#76511a;background:#fff2d8}
+.pi-session.expired{color:#9a3456;background:#ffeeef}
 #pi-note{margin:0 0 14px;color:#32795f}
 #pi-note.pi-error{color:#a23d56}
 .pi-status{display:flex;flex-wrap:wrap;gap:6px}

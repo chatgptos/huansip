@@ -1,6 +1,6 @@
 "use strict";
 const { official } = require("../academy-agent.cjs");
-const { openWindow } = require("./official-window.cjs");
+const { openWindow, loginWindow } = require("./official-window.cjs");
 
 const {publicList}=require("./class-pilot.cjs");
 const {setTimeout:wait}=require("node:timers/promises");
@@ -91,6 +91,7 @@ class ClassPublicInsights {
 
 class ClassInsights {
   constructor(drafts) { this.drafts=drafts; }
+  connection() { return loginWindow(this.drafts.api.page); }
   ready() { return this.drafts.api.ready(); }
   checkIdle() { checkIdle(this.drafts); }
   async open() {
@@ -183,6 +184,7 @@ async function inAcademy({site, withFeedback}) {
     });
     if(!response.ok) return {error:response.status};
     const packet=await response.json();
+    if ([401,403,429].includes(packet?.code)) return {error:packet.code};
     return packet?.code===0 && packet.data ? packet.data : {error:502};
   }
   const catalog=await read("catalog",{catalogProtocol:3,catalogRevision:window.HSXY_PET_CATALOG_REVISION||""});
@@ -205,7 +207,8 @@ async function inAcademy({site, withFeedback}) {
 
 class AcademyInsights {
   ready() { return !!this.page && !this.page.isClosed() && new URL(this.page.url()).origin===official; }
-  open() { return openWindow(this,official,"幻兽学院"); }
+  connection() { return loginWindow(this.page); }
+  open() { return openWindow(this,official,"幻兽学院",official+"/#/auth"); }
   async disconnect() {
     await this.browser?.close().catch(()=>{});
     this.page=this.browser=null;
@@ -214,7 +217,7 @@ class AcademyInsights {
   async collect(progress, withFeedback) {
     if(!this.ready()) reject("请先打开学院登录窗口",401);
     const data=await this.page.evaluate(inAcademy,{site:official,withFeedback});
-    if(data?.error) reject("未能读取学院目录",data.error);
+    if(data?.error) throw Object.assign(Error(),{status:data.error});
     const rows=academyRows(data);
     progress(rows.length,rows.length);
     const feedback=withFeedback && data.isAdmin && data.feedback ? issues(data.feedback) : null;

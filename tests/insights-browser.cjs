@@ -112,12 +112,19 @@ async function test() {
       assert.equal(await p.isVisible("#pi-detail"),false);
       await p.fill("#pi-search","");
       await click("Class 我的作品");
+      const reads=()=>calls.filter(r=>r.endsWith("/insights/v1/collect")).length;
       if(width===1366) {
+        await p.locator(".pi-session.closed").waitFor();
+        assert.equal(await p.getByRole("button",{name:"读取数据",exact:true}).count(),0);
+        assert.equal(reads(),0);
+        await screen("class-login");
+        await click("登录并读取");
+      } else {
+        // Reuse the original Class publishing window without another login.
+        await p.locator(".pi-session.verified").waitFor();
+        assert.equal(reads(),0);
         await click("读取数据");
-        await p.locator("#pi-note.pi-error").waitFor();
       }
-      await click("打开登录");
-      await click("读取数据");
       await p.waitForSelector("#pi-results .pi-entry").catch(async err=>{
         console.log("offline Class screen",await p.textContent("#pi-note"),errors);
         throw err;
@@ -164,6 +171,8 @@ async function test() {
       assert.match(await p.innerText("#pi-detail"),/净变化 0/);
       await p.selectOption('select[aria-label="趋势指标"]',"support");
       assert.match(await p.innerText("#pi-detail"),/净变化 \+6/);
+      assert.equal(reads(),1);
+      await p.locator(".pi-session.verified").waitFor();
       await click("核对公开状态");
       await p.getByRole("button",{name:"当前版在架 1",exact:true}).waitFor();
       await click("另有公开版 1");
@@ -192,8 +201,16 @@ async function test() {
       await click("本机档案");
       assert.equal(await p.locator(".pi-links button").count(),1);
       await click("幻兽学院");
-      await click("打开登录");
-      await click("读取数据");
+      const before=reads();
+      await screen("academy-login");
+      await click("登录并读取");
+      await p.locator(".pi-session.waiting").waitFor();
+      await screen("academy-waiting");
+      await click("停止等待");
+      assert.equal(reads(),before);
+      await click("我已登录，读取数据");
+      await p.locator(".pi-session.verified").waitFor();
+      assert.equal(reads(),before+1);
       await click("读取反馈摘要");
       await p.getByText("学院反馈 · 最近 1 条",{exact:true}).click();
       await p.waitForSelector(".pi-issue");
