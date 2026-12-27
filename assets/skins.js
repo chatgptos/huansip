@@ -111,7 +111,9 @@ window.skinPanel=function({api,el,src,projects,openProject}){
       history.replaceState(null,"","#view=skins"+(row.external?"":"&pet="+encodeURIComponent(row.id)));
       show().catch(e=>feedback(e.message,true));
     };
-    top.append(picker,button("＋ 导入皮肤",()=>editor(false),"primary"));
+    const receive=button("接收皮肤包",receiveSkin,"ward-receive");
+    receive.disabled=true;
+    top.append(picker,receive,button("＋ 导入皮肤",()=>editor(false),"primary"));
     const note=node("div","ward-message","正在打开本机皮肤…");
     note.setAttribute("role","status");
     root.append(note);
@@ -122,6 +124,8 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     data=result;
     note.textContent="";
     top.lastChild.disabled=false;
+
+    receive.disabled=false;
     const main=box('<div class="ward-list"></div><div class="ward-fit"></div><div class="ward-info"></div>');
     main.className="ward-main";
     root.append(main);
@@ -151,11 +155,6 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     const rack=node("div","ward-rack");
     rail.append(rack);
 
-    const currentCard=rack.querySelector('[aria-pressed="true"]');
-    if(currentCard){
-      if(rack.scrollWidth>rack.clientWidth)rack.scrollLeft=currentCard.offsetLeft-rack.offsetLeft-6;
-      if(rack.scrollHeight>rack.clientHeight)rack.scrollTop=currentCard.offsetTop-rack.offsetTop-6;
-    }
     function item(id,name,caption,v){
       const active=choice===id;
       const entry=button("",()=>choose(id,v?.versions.at(-1)?.revision),"ward-pick");
@@ -176,6 +175,11 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     for(const v of data.variants){
       const current=v.versions.at(-1),left=v.slots.length-Object.keys(current.assets).length;
       item(v.id,v.name,v.category+" · "+(left?"缺 "+left+" 图":"R"+current.revision),v);
+    }
+    const currentCard=rack.querySelector('[aria-pressed="true"]');
+    if(currentCard){
+      if(rack.scrollWidth>rack.clientWidth)rack.scrollLeft=currentCard.offsetLeft-rack.offsetLeft-6;
+      if(rack.scrollHeight>rack.clientHeight)rack.scrollTop=currentCard.offsetTop-rack.offsetTop-6;
     }
     const desc=node("div","ward-rail-note");
     desc.append(node("small","","仅在本机试穿"),node("p","","保留原作和投稿版本，不改变已领养的伙伴。"));
@@ -275,6 +279,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     }
     if(v&&r.revision===v.versions.length) buttons.append(button(gaps.length?"补齐皮肤":"另存新版",()=>editor(true)));
     if(!v)buttons.append(button("导入新造型",()=>editor(false),"primary"));
+    if(v&&!gaps.length)buttons.append(button("导出皮肤包",()=>downloadSkin(v,r),"ward-export"));
     detail.append(buttons);
     if(v&&r.revision!==v.versions.length)detail.append(node("p","","当前为旧版，选择最新版本可继续补图。"));
     info.append(detail);
@@ -409,7 +414,10 @@ window.skinPanel=function({api,el,src,projects,openProject}){
       try{
         const result=await submit(Object.fromEntries(fd));
         dialog.close();
-        if(active&&ticket===serial)await reload(result?.id||choice,result?.revision||rev,result?.msg||"已更新本机待办");
+        if(active&&ticket===serial){
+          if(result?.keep)feedback(result.msg);
+          else await reload(result?.id||choice,result?.revision||rev,result?.msg||"已更新本机待办");
+        }
       }catch(e){
         status.textContent=e.message;status.classList.add("ward-error");
         if(!dialog.open)feedback(e.message,true);
@@ -464,6 +472,89 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     for(const q of all.filter(o=>!["open","claimed"].includes(o.status)).reverse().slice(0,4))
       more.append(node("p","",labels[q.status]+" · "+q.detail+(q.result?" · R"+q.result:"")));
     info.append(more);
+  }
+
+  function transferStrip(items){
+    const grid=node("div","ward-transfer-strip");
+    for(const {label,src} of items){
+      const cell=node("div","");
+      cell.append(image(src,label),node("small","",label));
+      grid.append(cell);
+    }
+    if(items.length===6)grid.classList.add("six");
+    return grid;
+  }
+  function downloadSkin(v,r) {
+    stop();
+    const m=modal("导出皮肤包","下载 ZIP",async()=>{
+      const result=await call("pack",{id:v.id,revision:r.revision,confirmLocal:true});
+      const file=new Blob([Uint8Array.from(atob(result.archive),ch=>ch.charCodeAt(0))],{type:"application/zip"});
+      const url=URL.createObjectURL(file);
+      const a=el("a",result.filename,{href:url,download:result.filename});
+      document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      return {keep:true,msg:"已生成「"+v.name+"」R"+r.revision+" 皮肤包，请查看本机下载。"};
+    });
+    const images=shape(v).slots.map(s=>({label:s.label,src:skinUrl(r.assets[s.key])}));
+    const bytes=Object.values(r.assets).reduce((sum,item)=>sum+item.bytes,0);
+    m.fields.append(node("strong","",pet.name+" · "+v.name+" / R"+r.revision),
+      node("p","ward-hint",data.spec.label+" · "+v.author+" · "+images.length+" 张原图 · "+(bytes/1048576).toFixed(2)+" MiB"),
+      transferStrip(images),
+      node("p","ward-hint","只含本套皮肤、署名和校验清单。保留图片本身附带的信息，不含原宠、视频、私人备注或账号。"),
+      node("p","","仅在本人有权使用的设备之间传递。另一台电脑选择同一原装，点击「接收皮肤包」。不会提交平台审核。"));
+    m.dialog.showModal();
+  }
+  function receiveSkin(){
+    stop();
+    let pending,seq=0;
+    const m=modal("接收皮肤包","存入本机衣橱",async()=>{
+      if(!pending)throw Error("请先选择并核对皮肤包");
+      const {digest,revision,archive,manifest,existing}=pending;
+      if(existing)return {id:manifest.id,revision:existing,msg:"已定位本机 R"+existing+"，没有重复保存。"};
+      const result=await call("receive",{archive,confirmDigest:digest,revision});
+      return {...result,msg:"已接收「"+manifest.name+"」到本机 R"+result.revision+"，默认试穿保持不变。"};
+    });
+    const {fields,dialog,status}=m,save=m.form.querySelector('button[type="submit"]');
+    const pick=el("input",null,{type:"file",accept:".zip",hidden:"","aria-label":"选择皮肤 ZIP"});
+    const band=node("div","ward-drawer");
+    band.append(node("strong","",data.spec.label+" · "+pet.name),button("选择 ZIP",()=>pick.click()),pick);
+    const panel=node("div","ward-transfer-view");
+    const intro=node("p","","请选择原制造机导出的 .skin.zip。先核对原装和每张图，再决定是否保存。");
+    fields.append(band,panel);
+    panel.append(intro);
+    save.disabled=true;
+    pick.onchange=async()=>{
+      const file=pick.files[0];
+      if(!file)return;
+      pick.value="";
+      const turn=++seq;
+      pending=null;save.disabled=true;
+      panel.replaceChildren();
+      status.textContent="核对原装、等级和每张图片…";
+      status.classList.remove("ward-error");
+      try{
+        if(!/\.zip$/i.test(file.name)||file.size>31*1024*1024||!file.size)
+          throw Error("请选择 31 MiB 以内的原始皮肤包");
+        const archive=await fileData(file);
+        if(!dialog.open||turn!==seq)return;
+        const info=await call("inspect",{archive});
+        if(!dialog.open||turn!==seq)return;
+        const {manifest:item,existing,revision,preview}=info;
+        pending={...info,archive};
+        const outcome=existing?"本机已有相同图片 · R"+existing:revision?"另存为 R"+(revision+1)+" · 旧版保留":"存为本机 R1";
+        const row=node("div","ward-drawer");
+        row.append(node("h3","",item.name+" · 来源 R"+item.revision),node("span","ward-ready","原装匹配"));
+        panel.append(row,node("p","",item.author+" · "+item.category+" · "+preview.length+" 张图已校验"),
+          transferStrip(preview),node("strong","",outcome),
+          node("p","ward-hint","仅供本机试穿。不会修改原作、替换默认造型或向平台投稿。"));
+        status.textContent="";
+        save.textContent=existing?"查看已有版本":"存入本机衣橱";
+        save.disabled=false;
+      }catch(e){
+        if(dialog.open&&turn===seq){status.textContent=e.message;status.classList.add("ward-error");}
+      }
+    };
+    dialog.onclose=()=>{seq++;pending=null;dialog.remove();};
+    dialog.showModal();
   }
   function fileData(file){
     return new Promise((resolve,reject)=>{

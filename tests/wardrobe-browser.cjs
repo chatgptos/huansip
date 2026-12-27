@@ -71,6 +71,52 @@ async function main(){
       await dialog.waitFor({state:"hidden"});
       await view.locator(".ward-message").filter({hasText:edit?"已保存 R2":"已保存 R1"}).waitFor();
     };
+    const exchange=async (tag,total,toSecond=false)=>{
+      const downloaded=path.join(home,tag+".skin.zip");
+      await click("导出皮肤包");
+      const wait=page.waitForEvent("download");
+      await click("下载 ZIP",dialog);
+      const item=await wait;
+      await item.saveAs(downloaded);
+      assert(fs.statSync(downloaded).size>100);
+      await click("接收皮肤包");
+      await dialog.locator('input[type="file"]').setInputFiles(downloaded);
+      await dialog.getByText("原装匹配",{exact:true}).waitFor();
+      assert.equal(await dialog.locator(".ward-transfer-strip img").count(),total);
+      await capture(tag+"-match");
+      await click("查看已有版本",dialog);
+      await view.locator(".ward-message").filter({hasText:"没有重复保存"}).waitFor();
+      if(!toSecond)return;
+      const nextDir=path.join(home,"other-workspace");
+      const next=new Studio(nextDir);
+      fs.cpSync(dir,path.dirname(next.file(p.id)),{recursive:true,errorOnExist:true,force:false});
+      const second=fork(path.join(app,"scripts/studio.cjs"),["serve","--workspace",nextDir,"--port","0"],{silent:true,windowsHide:true,cwd:app});
+      const tab=await browser.newPage({viewport:{width:1366,height:768}});
+      tab.setDefaultTimeout(8500);
+      tab.on("pageerror",e=>errors.push(String(e)));
+      try{
+        const [info]=await once(second,"message",{signal:AbortSignal.timeout(30000)});
+        await tab.route("**/*",r=>{
+          const dest=r.request().url();
+          if(dest.startsWith(info.url+"/")||/^(data|blob):/.test(dest))return r.continue();
+          outside.push(new URL(dest).hostname);return r.abort();
+        });
+        await tab.goto(info.url+"/#view=skins&pet="+p.id);
+        await tab.getByRole("button",{name:"接收皮肤包"}).click();
+        await tab.locator('dialog[open] input[type=file]').setInputFiles(downloaded);
+        await tab.getByText("存为本机 R1").waitFor();
+        assert(!fs.existsSync(path.join(nextDir,"skins-v1/registry.json")));
+        await tab.locator(".ward-transfer-strip img").evaluateAll(nodes=>Promise.all(nodes.map(n=>n.decode())));
+        await tab.screenshot({path:path.join(shots,"receive.png")});
+        await tab.getByRole("button",{name:"存入本机衣橱"}).click();
+        await tab.getByText("已接收「秋杏」",{exact:false}).waitFor();
+        assert.equal(await tab.getAttribute(".ward-stage img","src"),"/skin-media/"+sha(fs.readFileSync(hs[4]))+".webp");
+        assert.deepEqual(next.read(p.id),JSON.parse(JSON.stringify(copy)));
+      }finally{
+        await tab.close();
+        if(second.exitCode===null){const done=once(second,"exit");second.kill();await done;}
+      }
+    };
     await page.goto(url+"/#project="+p.id+"&tab=assets");
 
     await page.waitForSelector(".asset-card");
@@ -101,6 +147,8 @@ async function main(){
     await page.selectOption("#ward-rev","2");
     await page.evaluate(()=>scrollTo(0,0));
     await capture("academy-1366");
+
+    await exchange("academy",5,true);
 
     await click("对照 Class 历史分级");
     await page.locator(".ward-form").nth(1).click();
@@ -158,6 +206,8 @@ async function main(){
     }
     await page.setViewportSize({width:390,height:844});
     await capture("class-390");
+
+    await exchange("class",10);
     await view.locator(".ward-pick").nth(1).click();
     assert.match(await page.getAttribute(".ward-stage img","src"),/^data:image/);
 
@@ -177,12 +227,14 @@ async function main(){
     await page.setViewportSize({width:1366,height:768});
     await page.evaluate(()=>scrollTo(0,0));
     await capture("class-fishing");
+
+    await exchange("fishing",6);
     await page.click("#insights");await page.locator("#insight-panel").waitFor();
     await page.click("#skins");await page.locator(".ward-stage").waitFor();
     assert.equal(before,sha(fs.readFileSync(source)));
     assert.deepEqual(store.read(copy.id),JSON.parse(JSON.stringify(copy)));
     assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
-    console.log("PASS",health.version,health.build.commit,"card, historical adapter, fishing x6, local 2+3, reservation, R1/R2, default reload, 5 levels, 4 films, Class preview + 10 outfit images, 1366/1440/390, no external requests");
+    console.log("PASS",health.version,health.build.commit,"5/10/6 skin packages, secondary workspace import, card, historical adapter, fishing x6, local 2+3, reservation, R1/R2, default reload, 5 levels, 4 films, Class preview + 10 outfit images, 1366/1440/390, no external requests");
   }catch(e){
     if(page)console.error("UI",await page.locator("#notice,.ward-message,.ward-status,#source-info").allTextContents(),errors);
     throw e;

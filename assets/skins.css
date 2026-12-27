@@ -182,3 +182,21 @@ main:has(#skin-panel:not([hidden])) #notice:empty{display:none}
   .ward-card-flip:nth-child(2) .ward-card-back{display:none}
   .ward-card-face{animation:none;transform:none}
 }
+
+.ward-tools{max-width:66%}
+.ward-export{background:#f4f0fb;color:#693e9b;border-color:transparent}
+.ward-receive{color:#674091;background:#fff}
+.ward-transfer-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:16px 0}
+.ward-transfer-strip.six{grid-template-columns:repeat(6,minmax(0,1fr))}
+.ward-transfer-strip>div{display:grid;gap:5px;text-align:center;background:#f7f3fd;border-radius:14px;padding:8px 4px}
+.ward-transfer-strip img{width:100%;aspect-ratio:1;object-fit:contain}
+.ward-transfer-view{padding:4px 0}
+@media(max-width:1040px){.ward-tools{max-width:100%}}
+@media(max-width:700px){
+  .ward-tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .ward-tools select{grid-column:1/-1;width:100%;max-width:none}
+  .ward-transfer-strip{gap:4px}
+  .ward-transfer-strip>div{border-radius:9px}
+  .ward-transfer-strip.six{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ward-transfer-strip.six img{height:62px}
+}
