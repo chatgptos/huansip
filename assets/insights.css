@@ -111,6 +111,22 @@ main:has(#insight-panel:not([hidden])) #notice:empty{display:none}
 .pi-scale{font-size:11px;color:var(--quiet);margin-bottom:10px}
 .pi-time{font-size:13px;padding:7px;border-bottom:1px solid var(--line)}
 .pi-time span{font-size:12px;color:#69449a}
+#pi-source .pi-leaderboard{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.pi-leaders-head,.pi-leaders-page{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pi-leaders-head{margin:8px 0}
+.pi-leaders-head select{width:auto;max-width:100%;min-height:44px;font-size:13px;padding:6px 10px}
+.pi-leaders-page:not(:empty){justify-content:center;margin:10px 0;font-size:12px;color:var(--quiet)}
+.pi-leaders-page button{min-height:44px;padding:5px 12px}
+.pi-leaders{display:grid;gap:5px;margin-bottom:10px}
+button.pi-leader{display:grid;grid-template-columns:26px minmax(105px,.9fr) minmax(70px,1.25fr) minmax(64px,.5fr);align-items:center;gap:12px;min-height:50px;padding:8px 12px;text-align:left;border:1px solid transparent;background:#faf8ff;color:#4f3f69;font-size:13px}
+button.pi-leader:hover,button.pi-leader:focus-visible{border-color:#bfade1;background:#f6efff}
+.pi-leader b{text-align:center;color:#8463ba;font-variant-numeric:tabular-nums}
+.pi-leader>:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.pi-leader-label strong,.pi-leader-label small{display:block}
+.pi-leader-label small{font-size:12px;font-weight:400;color:#75638c}
+.pi-meter{height:8px;background:#ebe6f4;border-radius:8px}
+.pi-meter i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#a493de,#704bb2)}
+.pi-meter i.down{background:#be5777}
 @media(max-width:1150px){
  #pi-grid{gap:12px}
  .pi-entry{gap:8px;padding:8px}
@@ -148,4 +164,10 @@ main:has(#insight-panel:not([hidden])) #notice:empty{display:none}
  .pi-controls{gap:6px}
  .pi-controls button{font-size:13px;padding:8px 11px}
  .pi-metrics{gap:4px}
+ .pi-metrics:has(.pi-number:nth-child(4)){display:grid;grid-template-columns:1fr 1fr;row-gap:14px}
+ .pi-metrics .pi-number:nth-child(3){border-left:0}
+ button.pi-leader{grid-template-columns:17px 1fr minmax(49px,auto);padding:8px;gap:4px 9px}
+ .pi-leader b{grid-row:1 / span 2}
+ .pi-meter{grid-row:2;grid-column:2 / span 2;height:4px}
+ .pi-leader>:last-child{grid-column:3;grid-row:1}
 }

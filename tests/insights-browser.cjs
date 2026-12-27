@@ -68,6 +68,16 @@ async function test() {
       const seed=new PetInsights(store,fake,null,()=>Date.now()-days*86400000);
       await seed.dispatch("collect",{platform:"classroom"});
     }
+    const past=new PetInsights(store,fake,null,()=>Date.now()-3600000);
+    const get=past.sources.classPublic.collect.bind(past.sources.classPublic);
+    past.sources.classPublic.collect=async callback=>{
+      const view=await get(callback);
+      view.rows[0].values.support=4;
+      view.rows[1].values.support=null;
+      view.rows[2].values.support=10;
+      return view;
+    };
+    await past.dispatch("collect",{platform:"classroom",audience:"public"});
     child=fork(path.join(root,"scripts/studio.cjs"),["serve","--workspace",home,"--port","0"],
       {silent:true,windowsHide:true,execArgv:["--require",require.resolve("./insights-offline.cjs")]});
     const [{url}]=await Promise.race([
@@ -149,6 +159,7 @@ async function test() {
         assert.match(await p.innerText("#pi-detail"),/较上次 0/);
       }
       await p.locator(".pi-entry").filter({hasText:"海星伙伴"}).click();
+      assert.equal(await p.locator(".pi-leaderboard").count(),0);
       const anchor=p.getByLabel("对照起点",{exact:true});
       const lastBefore=await anchor.locator("option").count();
       assert.equal(lastBefore,width===1366?3:4);
@@ -203,6 +214,24 @@ async function test() {
       assert.equal(await p.locator(".pi-map").count(),0);
       assert.doesNotMatch(await p.innerText("#insight-panel"),/本机关联|旧版海星 · 审核中|隔离测试 · 海星伙伴/);
       await p.fill("#pi-search","");
+      const readsBeforeRank=reads();
+      const board=p.locator(".pi-leaderboard");
+      await board.locator("summary").click();
+      assert.equal(await board.locator(".pi-leader").count(),2);
+      const winner=board.locator(".pi-leader").first();
+      assert.equal(await winner.locator(":scope > strong").textContent(),"16");
+      await board.getByLabel("署名排行指标").selectOption("net-support");
+      assert.match(await winner.innerText(),/1 \/ 2 份可比/);
+      assert.equal(await winner.locator(".pi-delta").innerText(),"+4");
+      assert.equal(await board.locator(".pi-leader").last().locator(".pi-delta").innerText(),"−2");
+      await screen("byline-growth");
+      await board.getByLabel("署名排行指标").selectOption("reservations");
+      assert.deepEqual(await board.locator(".pi-leader b").allTextContents(),["1","1"]);
+      await winner.click();
+      assert.equal(await p.locator("#pi-authors select").inputValue(),"测试作者");
+      assert.equal(await p.locator("#pi-sort").inputValue(),"reservations");
+      assert.equal(await p.locator(".pi-entry").count(),2);
+      assert.equal(reads(),readsBeforeRank);
       await p.selectOption("#pi-authors select","测试作者");
       assert.equal(await p.locator(".pi-entry").count(),2);
       await p.selectOption("#pi-authors select","测试作者甲");

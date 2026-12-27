@@ -254,6 +254,90 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     }
     return filters;
   }
+  // This is a grouping of the current public byline, not an account lookup.
+  // Never extrapolate missing counters or assign a project's previous author.
+  function authorBoard(s) {
+    const groups=new Map();
+    for(const row of s.rows) {
+      if(!row.author) continue;
+      if(!groups.has(row.author)) groups.set(row.author,[]);
+      groups.get(row.author).push(row);
+    }
+    if(!groups.size) return null;
+    const data=[...groups].map(([author,works])=>{
+      const item={author,works:works.length,matched:{}};
+      for(const k of Object.keys(s.metrics)) {
+        const sum=values=>{
+          const n=values.reduce((a,b)=>a+b,0);
+          return values.length && Number.isSafeInteger(n)?n:null;
+        };
+        const vals=works.map(w=>w.values[k]);
+        item[k]=vals.every(Number.isSafeInteger)?sum(vals):null;
+        const diffs=works.map(w=>w.change?.delta[k]).filter(Number.isSafeInteger);
+        item.matched[k]=diffs.length;
+        item["net-"+k]=sum(diffs);
+      }
+      return item;
+    });
+    const head=div("pi-leaders-head"), board=div("pi-leaders"), pager=div("pi-leaders-page");
+    const order=el("select",null,{"aria-label":"署名排行指标"});
+    for(const [key,name] of Object.entries(s.metrics)) {
+      order.append(el("option",name+"总数",{value:key}));
+      if(s.sample.from) order.append(el("option",name+"净变化",{value:"net-"+key}));
+    }
+    order.append(el("option","作品数量",{value:"works"}));
+    if(s.leaderMetric) order.value=s.leaderMetric;
+    const pageSize=5;
+    let start=0;
+    const block=details("公开署名排行 · "+count(groups.size)+" 组",head,board,pager,
+      note("按本次公开署名汇总，含公开预览。同名可能是不同作者。总数缺一项则显示未提供，净变化只计算两次都有读数的作品。"));
+    block.className="pi-leaderboard";
+    block.open=!!s.leaderOpen;
+    block.ontoggle=()=>{s.leaderOpen=block.open;};
+    head.append(note("点署名查看该组全部作品，同时清除其他筛选。"),order);
+    function showWorks(item) {
+      byline=item.author; page=0; selected=null; movement="all"; statusFilter="all";
+      $("search").value="";
+      $("sort").value=order.value==="works"?"time":order.value;
+      s.leaderOpen=false;
+      render();
+      const selector=$("authors").querySelector("select");
+      selector.focus({preventScroll:true});
+      selector.scrollIntoView({block:"nearest"});
+    }
+    function paint() {
+      board.replaceChildren();pager.replaceChildren();
+      const k=order.value, net=k.startsWith("net-"), metric=k.replace(/^net-/,"");
+      const score=item=>item[k]??-Infinity;
+      data.sort((a,b)=>score(b)-score(a) || a.author.localeCompare(b.author,"zh-CN"));
+      const cap=Math.max(1,...data.map(item=>Math.abs(item[k]??0)));
+      let rank=0;
+      for(let i=0;i<Math.min(data.length,start+pageSize);i++) {
+        const item=data[i], value=item[k];
+        if(i===0 || score(item)!==score(data[i-1])) rank=i+1;
+        if(i<start) continue;
+        const entry=button(null,()=>showWorks(item),"pi-leader");
+        const desc=div("pi-leader-label"), track=div("pi-meter"), fill=el("i");
+        const context=net?count(item.matched[metric])+" / "+item.works+" 份可比":
+          k==="works"?"爱心 "+count(item.support)+" · 预约 "+count(item.reservations):item.works+" 份作品";
+        desc.append(el("strong",item.author),el("small",context));
+        fill.style.width=(100*Math.abs(value??0)/cap)+"%";
+        if(value<0) fill.className="down";
+        track.append(fill);
+        entry.append(el("b",value==null?"—":String(rank)),desc,track,
+          net?changeText(value):el("strong",count(value)));
+        board.append(entry);
+      }
+      if(data.length<=pageSize) return;
+      const turn=step=>{start+=step*pageSize;paint();board.firstElementChild.focus({preventScroll:true});};
+      const prev=button("上一组",()=>turn(-1)),next=button("下一组",()=>turn(1));
+      prev.disabled=!start;next.disabled=start+pageSize>=data.length;
+      pager.append(prev,el("span",String(1+start/pageSize)+" / "+Math.ceil(data.length/pageSize)),next);
+    }
+    order.onchange=()=>{s.leaderMetric=order.value;start=0;paint();};
+    paint();
+    return block;
+  }
   function catalog(box,s) {
     const intro=div("pi-source"), copy=div("pi-copy"), controls=div("pi-controls");
     copy.append(el("strong","班级宠物园 · 全站公开作品"),
@@ -296,6 +380,11 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     label.append(menu);
     return label;
   }
+  function appendAuthors() {
+    if(!isPublic()) return;
+    const board=authorBoard(current());
+    if(board) $("source").append(board);
+  }
   function readings() {
     const s=current();
     if(!s?.sample) return;
@@ -304,6 +393,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     if(!stats.from) {
       block.append(note("已记录首次读数。下次更新可查看新出现的作品和反馈变化。"));
       $("source").append(block);
+      appendAuthors();
       return;
     }
     const keys=Object.keys(metricNames());
@@ -336,6 +426,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       }),note("以下每行与当时的上次读取相比。仅保留完整作品读数的时间点可以选为对照起点。"),history);
     block.append(changes,detail);
     $("source").append(block);
+    appendAuthors();
   }
   function moved(row,filter) {
     if(filter==="all") return true;

@@ -154,6 +154,49 @@ async function verify() {
       await snap("class-byline",1440,1100);
       await page.selectOption("#pi-authors select","");
     }
+    if(byline) {
+      const authors=new Set(rows.map(r=>r.author).filter(Boolean));
+      info.signatures=authors.size;
+      const counts=new Map();
+      for(const author of authors) {
+        const works=rows.filter(r=>r.author===author);
+        if(works.every(r=>r.values.support!=null))
+          counts.set(author,works.reduce((sum,r)=>sum+r.values.support,0));
+      }
+      const reads=calls.filter(x=>x.endsWith("/collect")).length;
+      const board=page.locator(".pi-leaderboard");
+      await board.locator("summary").click();
+      assert.equal(await board.locator(".pi-leader").count(),Math.min(authors.size,5));
+      if(counts.size) {
+        const leader=board.locator(".pi-leader").first();
+        const shown=await leader.locator(".pi-leader-label strong").textContent();
+        assert.equal(counts.get(shown),Math.max(...counts.values()));
+        assert.equal(await leader.locator(":scope > strong").textContent(),counts.get(shown).toLocaleString("zh-CN"));
+      }
+      if(authors.size>5) {
+        await button("下一组").click();
+        assert.equal(await board.locator(".pi-leader").count(),Math.min(authors.size-5,5));
+        await button("上一组").click();
+      }
+      if(data.sample.from) await board.getByLabel("署名排行指标").selectOption("net-support");
+      info.timepoints=data.comparisons.length+1;
+      if(data.comparisons.length>1) {
+        const start=page.getByLabel("对照起点",{exact:true});
+        const old=data.comparisons.at(-1);
+        await start.selectOption(old.from);
+        const values=rows.map(r=>r.trace.at(-1).delta.support).filter(Number.isSafeInteger);
+        const net=values.length?values.reduce((a,b)=>a+b,0):null;
+        assert.equal(net,old.counters.support.net);
+        info.selected={from:old.from,net};
+        const label=net===null?"无对照":(net>0?"+":"")+net.toLocaleString("zh-CN").replace("-","−");
+        assert.equal(await page.locator(".pi-summary-line .pi-delta").first().textContent(),label);
+      }
+      await snap("class-signatures",1440,1280);
+      await snap("class-signatures-phone",390,1050);
+      if(data.comparisons.length>1) await page.getByLabel("对照起点",{exact:true}).selectOption({index:0});
+      if(await board.evaluate(d=>d.open)) await board.locator("summary").click();
+      assert.equal(calls.filter(x=>x.endsWith("/collect")).length,reads);
+    }
     await snap("class-phone",390,844);
     await page.selectOption("#pi-sort","reservations");
     assert.equal(await first.textContent(),top("reservations"));
