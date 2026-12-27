@@ -137,7 +137,7 @@
     selected=null;
     filter="skins";
     tab="flow";
-    location.hash="view=skins";
+    location.hash="view=skins"+(pack?"":"&pet="+encodeURIComponent(p.id));
     render();
     scrollTo(0,0);
   };
@@ -788,6 +788,13 @@
       id = hash.get("project"),
       nextTab = hash.get("tab") || "flow",
       view = ["all", "published", "accounts", "drafts", "insights", "skins"].includes(hash.get("view")) ? hash.get("view") : "all";
+    if(view==="skins"&&filter===view&&state&&selected===null&&!id){
+      const pet=hash.get("pet");
+      if(pet&&state.projects.some(p=>p.id===pet)&&document.querySelector("#ward-project")?.value!==pet) {
+        skins.select({id:pet});
+        return run(skins.show);
+      }
+    }
     if (selected === id && tab === nextTab && filter === view) return;
     selected = id;
     tab = nextTab;

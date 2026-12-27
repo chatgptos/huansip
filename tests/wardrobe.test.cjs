@@ -105,3 +105,16 @@ test("existing form boundaries and validated Class packs use different lookup ru
   assert.deepEqual(skins.list({projectId}).spec.levelMap,[0,1,2,3,4,5,6,7,8,9]);
   assert.throws(()=>skins.dispatch("publish",{projectId}),/未开放/);
 });
+
+test("six fishing poses are a separate Class preview, never a default outfit or Academy skin",async t=>{
+  const {skins,data}=setup(t);
+  const set={...data,type:"fishing",target:"classroom",projectId:"test-class"};
+  const poses=skins.list(set).spec.fishing.slots;
+  set.rows=poses.map((p,i)=>image(p.key,i+1));
+  const result=await skins.save(set);
+  assert.deepEqual(result.missing,[]);
+  assert.throws(()=>skins.update("wear",{...set,id:result.id,revision:1}),/钓鱼/);
+  assert.equal(skins.list(data).linkable.length,0);
+  assert.deepEqual(skins.list(data).spec.historyMap,[0,1,1,2,2,3,3,3,4,4]);
+  await assert.rejects(skins.save({...data,type:"fishing"}),/平台/);
+});

@@ -1,5 +1,17 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+版本 1 的本机规格注册表在 scripts/lib/skin-specs.cjs。仅接受注册的静态字段。来源用既有维护树的本地快照，统计代表目录记录，不能推断上线或授权。
+
+|配置|核对来源|处理方式|
+|---|---|---|
+|学院五图 / 四原片|学院 7d94ade 的 domain/cosmetics.cjs、content/pet-production/265、public/pet-reward-catalog.json|按项目等级分界。阶段 egg、baby、juvenile、adult、ultimate。原装、场景、二三套与限定分开。24 项限定主题只核对目录，未复制资源或开放授权。|
+|Class 十级装扮|Class c8c961b 的 app/PetSkinLibrary.php、reference/original-skin-library.json|694 份历史条目、7 个造型键。每套十张，PNG/WebP 128–1024 正方形、透明四角、每张不超过 512 KiB。普通投稿只认原二十图契约。|
+|Class 旧五图适配|app/HsschoolSkins.php、reference/hsschool-skins.json|257 条五阶段记录。十级映射到第 1、2、2、3、3、4、4、4、5、5 张，仅对照。|
+|Class 钓鱼|app/BridgeAssets.php、reference/chinchilla-fishing-catalog.json|type=fishing，六张独立的 idle、windup、cast、wait、bite、reel。工作台接受 128–2048 方图 PNG/WebP、四角近透明、每张 ≤ 2 MiB。只预览动作，实际平台另需 hip 与六个 rodTips、审核许可及资源凭证。|
+|学院抽卡|学院 frontend/draw-motion.cjs 的三卡交错与翻面顺序|原生样式展示选中皮肤，没有发奖、付费、概率、库存请求。|
+
+历史来源和本机导入规格分开，尤其是旧的授权范围、实际安装标记及站点开放槽必须另核。
+
 沿用原工作台同源与 CSRF。POST /api/skins/v1/{list,save,wear,reserve,claim,cancel,finish} 只在本机执行，传 projectId。Class 发布中心临时标识为 pack: 加已验证的 20 图清单摘要，重启后需先在原入口重选该份作品。GET /skin-media/摘要.扩展名 仅返回已入档并校验的图片。错误返回 SKIN_状态码、request_id 和原因。409 先读取当前版本，423 等待校验完成。
 
 - list 返回 spec、variants、selected、本地使用记录 uses、requests、可关联的另一站皮肤 linkable。学院五形态沿用原作分级，Class 为十个真实等级。类型按平台配置，未列类型不接受。不同站仅本人指定 linkId 时共用皮肤 ID，素材与版本各自保存。

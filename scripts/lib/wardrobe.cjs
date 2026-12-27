@@ -19,7 +19,7 @@ async function checkImages(files,spec) {
         try { resolve(JSON.parse(text)); } catch { reject(Error("无法读取图片校验结果")); }
       });
     child.stdin.on("error",()=>{});
-    child.stdin.end(JSON.stringify({files,min:spec.min,max:spec.max,classroom:spec.target==="classroom"}));
+    child.stdin.end(JSON.stringify({files,min:spec.min,max:spec.max,classroom:spec.target==="classroom",fishing:spec.mode==="fishing"}));
   });
   return result;
 }
@@ -81,7 +81,7 @@ class Wardrobe {
   list({projectId}) {
     const p=this.source(projectId),spec=describe(p),doc=this.read();
     const variants=doc.variants.filter(v=>v.projectId===projectId);
-    const others=doc.variants.filter(v=>v.target!==spec.target&&
+    const others=doc.variants.filter(v=>v.type!=="fishing"&&v.target!==spec.target&&
       !doc.variants.some(t=>t.id===v.id && t.target===spec.target));
     return {version:1,spec,variants,selected:Object.hasOwn(doc.selected,projectId)?doc.selected[projectId]:null,
       uses:doc.uses.filter(r=>r.projectId===projectId).slice(-10).reverse(),
@@ -101,7 +101,7 @@ class Wardrobe {
   }
   async save(body) {
     if(this.checking)fail("正在校验另一套皮肤，请稍后重试",423);
-    const {projectId,rows,revision,type}=body, p=this.source(projectId), spec=describe(p);
+    const {projectId,rows,revision,type}=body, p=this.source(projectId), spec=describe(p,type);
     if(body.target!==spec.target||!spec.types.some(t=>t.id===type))fail("皮肤规格与原作平台不符");
     if(!Number.isSafeInteger(revision)||revision<0)fail("请先读取本机版本");
     if(!Array.isArray(rows)||!rows.length||rows.length>spec.slots.length)fail("请选择本次补充的图片");
@@ -142,6 +142,7 @@ class Wardrobe {
         if(!v){
           if(revision!==0)fail("版本已改变，请刷新后再保存",409);
           const sibling=doc.variants.find(v=>v.id===body.linkId);
+          if(body.linkId && (type==="fishing"||sibling?.type==="fishing"))fail("钓鱼动作不能绑定为成长装扮",409);
           const attached=body.linkId && mine.find(x=>x.id===body.linkId);
           if(attached && last(attached).batchKey===batchKey)
             return {version:1,id:attached.id,revision:last(attached).revision,reused:true};
@@ -202,6 +203,7 @@ class Wardrobe {
       const v=doc.variants.find(s=>s.projectId===projectId&&s.id===id);
       if(action==="wear"){
         const chosen=id===null?null:snapshot(v,revision);
+        if(v?.type==="fishing")fail("钓鱼动作不能设为成长默认试穿",409);
         if(chosen&&hasMissing(v,chosen))fail("请补齐该版本全部形态后再设为默认试穿",409);
         if(chosen){
           for(const asset of Object.values(chosen.assets))this.file(asset.file,doc);

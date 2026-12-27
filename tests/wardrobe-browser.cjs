@@ -101,6 +101,22 @@ async function main(){
     await page.selectOption("#ward-rev","2");
     await page.evaluate(()=>scrollTo(0,0));
     await capture("academy-1366");
+
+    await click("对照 Class 历史分级");
+    await page.locator(".ward-form").nth(1).click();
+    assert.equal(await page.inputValue(".ward-range"),"2");
+    await click("返回学院分级");
+    await page.locator(".ward-range").press("End");
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    await click("抽卡预览");
+    await page.locator(".ward-card-face img").waitFor({state:"attached"});
+    await page.locator(".ward-cards").evaluate(node=>Promise.all(node.getAnimations({subtree:true}).map(a=>a.finished)));
+    await capture("academy-card");
+    assert(await page.locator(".ward-card-face").evaluate(node=>{const b=node.getBoundingClientRect();return node.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2));}),"翻面后必须显示当前皮肤");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".ward-deal").count(),0);
+
+    await page.emulateMedia({reducedMotion:"reduce"});
     await click("对比原装");
     assert.equal(await page.getAttribute(".ward-stage img","src"),base);
     await click("返回试穿");
@@ -144,12 +160,29 @@ async function main(){
     await capture("class-390");
     await view.locator(".ward-pick").nth(1).click();
     assert.match(await page.getAttribute(".ward-stage img","src"),/^data:image/);
+
+    const fishing=path.join(ref,"../../fishing-skin-previews");
+    await click("导入钓鱼六姿态");
+    await dialog.locator('[name="name"]').fill("星月钓鱼伙伴");
+    await dialog.locator('[name="author"]').fill("Class 本机示例");
+    await dialog.locator('[name="note"]').fill("本机动作样例");
+    const poses=["idle","windup","cast","wait","bite","reel"];
+    await dialog.locator("input[multiple]").setInputFiles(poses.map(key=>path.join(fishing,key+".webp")));
+    await click("保存到本机",dialog);
+    await dialog.waitFor({state:"hidden"});
+    await click("连播动作");
+    await view.getByText("6 / 6",{exact:true}).waitFor();
+    assert.equal(await page.locator(".ward-form").count(),6);
+    assert.equal(await page.locator(".ward-reveal").count(),0);
+    await page.setViewportSize({width:1366,height:768});
+    await page.evaluate(()=>scrollTo(0,0));
+    await capture("class-fishing");
     await page.click("#insights");await page.locator("#insight-panel").waitFor();
     await page.click("#skins");await page.locator(".ward-stage").waitFor();
     assert.equal(before,sha(fs.readFileSync(source)));
     assert.deepEqual(store.read(copy.id),JSON.parse(JSON.stringify(copy)));
     assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
-    console.log("PASS",health.version,health.build.commit,"local 2+3, reservation, R1/R2, default reload, 5 levels, 4 films, Class preview + 10 outfit images, 1366/1440/390, no external requests");
+    console.log("PASS",health.version,health.build.commit,"card, historical adapter, fishing x6, local 2+3, reservation, R1/R2, default reload, 5 levels, 4 films, Class preview + 10 outfit images, 1366/1440/390, no external requests");
   }catch(e){
     if(page)console.error("UI",await page.locator("#notice,.ward-message,.ward-status,#source-info").allTextContents(),errors);
     throw e;
