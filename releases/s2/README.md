@@ -1,8 +1,10 @@
-# S2 / P3-07 · 数据中心 0.6.0-rc.2
+# S2 / P3-07 · 数据中心 0.6.0-rc.3
 
-[Windows 候选包](huansip-0.6.0-rc.2-097abc07633f.zip) · [上一版](huansip-0.6.0-rc.1-fd024cdcaa4c.zip) · [SHA-256](SHA256SUMS) · [S1 原包](../s1/README.md)
+[Windows 候选包](huansip-0.6.0-rc.3-9d1db7fc0759.zip) · [上一版 rc.2](huansip-0.6.0-rc.2-097abc07633f.zip) · [rc.1](huansip-0.6.0-rc.1-fd024cdcaa4c.zip) · [SHA-256](SHA256SUMS) · [S1 原包](../s1/README.md)
 
-程序 `097abc07633ffbf277970b1f0cc34e449263aebe`。包 3,521,880 字节。只包含程序、锁定依赖与说明。统一分支 codex/huansip-p3-workbench。发布 Class 的电脑继续使用原 S1 环境，待其任务结束后自行决定切换。
+程序 `9d1db7fc0759133374dabc945ac5d7daf489e6f2`。包 3,526,079 字节。只包含程序、锁定依赖与说明。统一分支 codex/huansip-p3-workbench。发布 Class 的电脑继续使用原 S1 环境，待其任务结束后自行决定切换。
+
+**本版新增。** 点「数据中心 → Class 公开榜 → 读取公开榜」。可以选择公开署名、筛选状态并按最近更新排序，显示匹配作品数。两次完整读取后，选择爱心或预约净变化，查看新出现、有增长和有下降的作品。点「采集记录」查看最近 20 次结果。Class 我的作品和学院也使用相同的比较规则，彼此隔离。此前已有 rc.2 统计时，升级后可用最近一次完整读数作对照。未开放的指标不补零。过滤不会修改顶部的来源总数。
 
 1. 运行环境沿用 Windows、Node.js 22+、Edge、Python 3.10+、Pillow、Tk 和视频工具 FFmpeg / FFprobe。用 Get-FileHash 核对文件，解压到新建的短目录，例如 D:/Workshop。避免多层目录，部分 Windows 环境会因路径过长漏解压浏览器依赖。不要覆盖旧软件，保留原作品、私有配置和回执。按[升级说明](../../README.md#更新与回退)让本机 workbench.local.json 指向已有 studio.json 所在目录。
 2. 原任务全部结束或安全暂停后，正常退出旧的 13121 服务。双击新版「启动生产台.cmd」，核对左侧版本、工作区和项目。若已有不同版本占用，原服务会继续运行。不要同时打开两个版本写同一工作区。
