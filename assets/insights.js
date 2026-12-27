@@ -13,11 +13,11 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   const note=text=>el("p",text,{class:"pi-muted"});
   const tabSize=8;
   let platform="local", selected=null, page=0, visible=false, session=0, busy=false;
-  let snapshots={}, timer, days=30;
+  let snapshots={}, archive=null, timer, days=30;
   let statusFilter="all", movement="all", byline="";
   const isPublic=()=>platform==="classPublic";
   const request=(action,body={},channel=platform)=>api("/api/insights/v1/"+action,channel==="classPublic"?
-    {platform:"classroom",audience:"public"}:{platform:channel,...body});
+    {platform:"classroom",audience:"public",...(action==="history" && body.until?{until:body.until}:{})}:{platform:channel,...body});
   const button=(text,fn,cls="secondary")=>{
     const b=el("button",text,{type:"button",class:cls});
     b.onclick=fn;
@@ -55,7 +55,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     img.addEventListener("error",()=>{img.src="/logo.svg";},{once:true});
     return img;
   }
-  const current=()=>snapshots[platform];
+  const current=()=>archive?null:snapshots[platform];
   const local=()=>platform==="local";
   const isClass=()=>isPublic() || platform==="classroom";
   const publicState=row=>row.visibility==="preview"?"preview":row.live===true?"live":"check";
@@ -118,7 +118,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     if(busy) return;
     stopWatch();
     loginPhase="closed";
-    platform=next; statusFilter="all"; page=0; selected=null; $("search").value=""; say("");
+    archive=null; platform=next; statusFilter="all"; page=0; selected=null; $("search").value=""; say("");
     movement="all";byline="";
     setOrder();
     render();
@@ -138,7 +138,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   function forget() {
     stopWatch();
     clearTimeout(timer);
-    snapshots={};byline="";
+    snapshots={};archive=null;byline="";
     $("authors").replaceChildren();
     $("movement").replaceChildren();
     $("source").replaceChildren();
@@ -165,7 +165,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     const active=platform, previous=snapshots[target];
     const readingPublic=target==="classPublic";
     if(kind==="collect" && !readingPublic) delete snapshots[target];
-    say(({open:"正在打开官方登录窗口…",collect:"正在读取平台数据…",link:"正在保存本机关联…",clear:"正在清除当前视图…"})[kind]);
+    say(({history:"正在读取本机记录…",open:"正在打开官方登录窗口…",collect:"正在读取平台数据…",link:"正在保存本机关联…",clear:"正在清除当前视图…"})[kind]);
     render();
     let polling=false;
     const monitor=kind==="collect" && setInterval(async()=>{
@@ -180,7 +180,10 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     try {
       const result=await request(kind,body,target);
       if(ticket!==session || !visible) return;
-      if(kind==="collect"){
+      if(kind==="history") {
+        archive={...result,from:archive?.from};
+        say("");
+      } else if(kind==="collect"){
         if(readingPublic && previous?.anchor>0) {
           const keep=result.comparisons.findIndex(item=>item.from===previous.sample.from);
           if(keep>0) applyAnchor(result,keep);
@@ -211,12 +214,14 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       }
     } catch(e) {
       if(ticket===session){
-        say(e.message+(previous && readingPublic?" 仍显示上次公开读数。":""),true);
+        say(e.message+(previous && readingPublic && kind==="collect"?" 仍显示上次公开读数。":""),true);
       }
     } finally {
       clearInterval(monitor);
       if(ticket===session){
         busy=false;render();
+        if(kind==="history" && body.until)
+          $("source").querySelector('[aria-label="终点"]')?.focus({preventScroll:true});
         if(kind==="open" && waitUntil) watcher=setTimeout(checkWindows,1200);
         else if(!readingPublic && kind==="collect" && !current()) checkWindows();
       }
@@ -338,11 +343,101 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     paint();
     return block;
   }
+  function saveTotals(data) {
+    // All cells after the fixed header are server-validated dates or counts.
+    const fields=Object.keys(data.metrics);
+    const lines=[["Class 公开榜采集时间 (UTC)","公开作品数",...Object.values(data.metrics)]];
+    for(const item of data.readings)
+      lines.push([item.at,item.count,...fields.map(k=>item.totals?.[k]??"")]);
+    const csv=lines.map(line=>line.join(",")).join("\r\n")+"\r\n";
+    const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+    const link=el("a",null,{href:url,download:"Class-公开榜-"+data.readings.at(-1).at.slice(0,10)+".csv"});
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function historyView(box,data) {
+    const {readings:points,metrics,comparisons}=data;
+    const fields=Object.keys(metrics);
+    const head=div("pi-source"), copy=div("pi-copy"), controls=div("pi-controls");
+    const title=div("pi-login");
+    title.append(el("strong","Class 公开榜 · 本机记录"),el("span","离线查看",{class:"pi-session"}));
+    copy.append(title,note(points.length?"最近采集于 "+when(points.at(-1).at)+" · "+points.length+" 次记录":
+      "这台电脑还没有记录。读取一次公开榜后，就可以离线回看。"));
+    controls.append(button("返回公开榜",()=>{archive=null;say("");render();}));
+    if(points.length) controls.append(button("导出汇总 CSV",()=>saveTotals(data)));
+    head.append(copy,controls);
+    box.append(head);
+    if(!points.length) return;
+    const end=points.find(p=>p.at===data.at);
+    const sample=comparisons.find(c=>c.from===data.from) || comparisons.at(-1);
+    const segment=div("pi-period");
+    const picker=(title,items,value,onChange)=>{
+      const label=el("label",title);
+      const menu=el("select",null,{"aria-label":title});
+      for(const at of items) menu.append(el("option",when(at),{value:at}));
+      menu.value=value;
+      menu.disabled=busy || items.length<2;
+      menu.onchange=()=>onChange(menu.value);
+      label.append(menu);
+      return label;
+    };
+    if(sample) segment.append(picker("起点",comparisons.map(p=>p.from),sample.from,at=>{
+      data.from=at;
+      source();
+      $("source").querySelector('[aria-label="起点"]').focus({preventScroll:true});
+    }));
+    const available=points.filter(p=>p.totals).map(p=>p.at);
+    segment.append(picker("终点",[...available].reverse(),end.at,until=>action("history",{until})));
+    if(!sample) segment.append(note(available.length>1?"选一个更晚的终点来比较两次记录。":"再采集一次完整读数后可查看变化。"));
+    box.append(segment);
+    const summary=div("pi-interval");
+    summary.setAttribute("aria-live","polite");
+    const breakdown=(...items)=>{
+      const info=note("");
+      for(const value of items) info.append(el("span",value));
+      return info;
+    };
+    const works=div("pi-stat");
+    works.append(el("span","公开作品"),el("strong",count(end.count)),sample?
+      breakdown("两次共有 "+count(sample.matched),"新出现 "+count(sample.entered),"未见 "+count(sample.missing)):note("本次记录"));
+    summary.append(works);
+    for(const key of fields) {
+      const card=div("pi-stat");
+      const c=sample?.counters[key];
+      card.append(el("span",sample?metrics[key]+"净变化":metrics[key]+"总数"));
+      if(c) {
+        card.append(changeText(c.net),breakdown("可比 "+count(c.matched)+" 份","增加 "+count(c.increased),"减少 "+count(c.decreased)));
+      } else card.append(el("strong",count(end.totals[key])));
+      summary.append(card);
+    }
+    box.append(summary);
+    if(sample) box.append(note("净变化只统计两次都有读数的同一作品。新出现和未见仅表示公开榜名单有变。"));
+    const table=el("table",null,{class:"pi-samples","aria-label":"历次公开榜总数"});
+    const headRow=table.createTHead().insertRow();
+    for(const label of ["采集时间","作品",...Object.values(metrics)]) headRow.append(el("th",label,{scope:"col"}));
+    const body=table.createTBody();
+    for(const item of [...points].reverse()) {
+      const row=body.insertRow();
+      const label=item===end?"终点":item.at===sample?.from?"起点":!item.totals?"仅汇总":"";
+      const time=el("th",null,{scope:"row"});
+      if(label) time.append(el("span",label,{class:"pi-mark"}));
+      time.append(el("time",when(item.at),{datetime:item.at}));
+      row.append(time);
+      if(item===end || item.at===sample?.from) row.className="pi-picked";
+      for(const n of [item.count,...fields.map(k=>item.totals?.[k])]) row.append(el("td",count(n)));
+    }
+    const list=div("pi-samples-wrap");
+    list.append(table);
+    box.append(list,note("时间按本机显示，导出使用 UTC。仅含公开榜汇总，未提供的数字留空。"));
+  }
   function catalog(box,s) {
     const intro=div("pi-source"), copy=div("pi-copy"), controls=div("pi-controls");
     copy.append(el("strong","班级宠物园 · 全站公开作品"),
       note(s?"更新于 "+when(s.at)+" · 爱心和预约按作品累计":"无需登录，按爱心或预约查看公开作品。"));
     controls.append(button(s?"更新公开榜":"读取公开榜",()=>action("collect"),"primary"));
+    controls.append(button("本机记录",()=>action("history")));
     if(s) controls.append(button("清除显示",()=>action("clear")));
     intro.append(copy,controls);
     box.append(intro);
@@ -454,7 +549,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     const box=$("source"), s=current();
     box.replaceChildren();
     if(local()) return;
-    if(isPublic()) return catalog(box,s);
+    if(isPublic()) return archive?historyView(box,archive):catalog(box,s);
     const intro=div("pi-source"), copy=div("pi-copy"), controls=div("pi-controls");
     const heading=div("pi-login");
     const connected=loginPhase==="detected" || loginPhase==="verified";

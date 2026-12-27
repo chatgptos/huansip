@@ -464,3 +464,64 @@ test("Older aggregate-only readings are kept in the log, never converted into ma
   assert.equal(expired.sample.from,null);
   assert.equal(expired.readings.length,1);
 });
+
+test("Public history can be reopened offline after restart, covering earlier endpoints and missing metrics",async t=>{
+  const f=setup(t);
+  const read=extra=>new PetInsights(f.store,null,{},f.center.clock).dispatch("history",{...pub,...extra});
+  assert.deepEqual((await read()).readings,[]);
+  assert(!fs.existsSync(f.dir));
+  await f.center.dispatch("collect",classBody);
+  assert.deepEqual((await read()).readings,[]);
+  const other={...publicItem,id:"a".repeat(32),support_count:900,reservation_count:null};
+  let items=[publicItem,other];
+  f.sources.classPublic=new ClassPublicInsights(f.drafts,async()=>response(items));
+  const first=await f.center.dispatch("collect",pub);
+  f.step(61000);
+  items=[{...publicItem,support_count:7},{...other,id:"d".repeat(32),support_count:312}];
+  const second=await f.center.dispatch("collect",pub);
+  f.step(86400000);
+  items=[{...publicItem,support_count:15}];
+  const third=await f.center.dispatch("collect",pub);
+  const baseline=f.data();
+  const latest=await read();
+  assert.equal(latest.at,third.at);
+  assert.deepEqual(latest.readings.map(p=>p.totals),[
+    {support:910,reservations:null},{support:319,reservations:null},{support:15,reservations:0}]);
+  assert.deepEqual(latest.comparisons.map(p=>p.counters.support.net),[8,5]);
+  const old=await read({until:second.at});
+  assert.equal(old.at,second.at);
+  assert.deepEqual(old.comparisons,[second.sample]);
+  assert.equal(old.comparisons[0].counters.support.net,-3);
+  assert.deepEqual((await read({until:first.at})).comparisons,[]);
+  assert(!JSON.stringify(old).includes(cid));
+  assert.doesNotMatch(JSON.stringify(latest),/private-account|hidden|public-author|同名|thumbnail|secret-|work:|localId|run|draft/);
+  assert.equal(f.data(),baseline);
+});
+test("History refuses private selectors, bogus endpoints and damaged or mismatched records",async t=>{
+  const f=setup(t);
+  for(const b of [classBody,academyBody,{...pub,until:{}},{...pub,until:"bad"},{...pub,key:"other"}])
+    await assert.rejects(f.center.dispatch("history",b),e=>e.status===400);
+  f.sources.classPublic=new ClassPublicInsights(f.drafts,async()=>response([publicItem]));
+  const first=await f.center.dispatch("collect",pub);
+  f.step(61000);
+  const last=await f.center.dispatch("collect",pub);
+  const file=path.join(f.dir,fs.readdirSync(f.dir)[0]);
+  const original=JSON.parse(f.data());
+  const reset=o=>fs.writeFileSync(file,JSON.stringify(o));
+  const read=extra=>f.center.dispatch("history",{...pub,...extra});
+  reset({...original,intraday:[]});
+  const old=await read();
+  assert.equal(old.readings[0].totals,null);
+  assert.deepEqual(old.comparisons,[]);
+  await assert.rejects(read({until:first.at}),e=>e.status===409);
+  await assert.rejects(read({until:"2025-10-19T00:00:00.000Z"}),e=>e.status===409);
+  for(const change of [{history:{}},{platform:"academy"},{source:"private"},{at:"-bad-time"},
+    {readings:[{at:last.at,count:-1}]},{history:{"work:bad":[{}]}}]) {
+    reset({...original,...change});
+    const before=f.data();
+    await assert.rejects(read(),e=>e.status===409);
+    assert.equal(f.data(),before);
+  }
+  reset({...original,readings:undefined,intraday:undefined});
+  assert.deepEqual((await read()).readings,[{at:last.at,count:1,totals:{support:10,reservations:0}}]);
+});

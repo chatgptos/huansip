@@ -7,12 +7,15 @@ const {randomUUID}=require("node:crypto");
 const {idOK,editionPetId}=require("./store.cjs");
 const {saveJSON}=require("./publish-task.cjs");
 const {sha}=require("./class-source.cjs");
-const {metricLabels,ClassInsights,ClassPublicInsights,AcademyInsights,reject}=require("./insight-sources.cjs");
+const {publicCatalog:catalog,metricLabels,ClassInsights,ClassPublicInsights,AcademyInsights,reject}=require("./insight-sources.cjs");
 const maxBytes=24*1024*1024;
 const lifetime=15*60*1000;
-function fileFor(store, key) {
+function fileFor(store, key, create=true) {
   const dir=path.join(store.home,"pet-insights-v1");
-  if(!fs.existsSync(dir)) fs.mkdirSync(dir,{mode:0o700});
+  if(!fs.existsSync(dir)) {
+    if(!create) return null;
+    fs.mkdirSync(dir,{mode:0o700});
+  }
   if(!fs.lstatSync(dir).isDirectory() || path.dirname(fs.realpathSync(dir))!==fs.realpathSync(store.home))
     reject("数据目录不可用，未改动原作品",409);
   return path.join(dir,key+".json");
@@ -84,20 +87,26 @@ function compare(rows, fields, time, from, previous) {
   Object.assign(sample,{matched,entered:rows.length-matched,missing:previous.size-matched,counters});
   return {sample,byId};
 }
-function observation(index,platform,rows,time) {
-  const labels=metricLabels(platform), fields=Object.keys(labels);
+const validTime=at=>typeof at==="string" && at.length===24 && Number.isFinite(Date.parse(at)) &&
+  new Date(at).toISOString()===at;
+function readingsFor(index) {
+  if((index.at!==undefined && !validTime(index.at)) || (!index.at && index.readings?.length) ||
+    Object.entries(index.history).some(([id,points])=>!id.startsWith("work:") || !Array.isArray(points) ||
+      points.some(p=>!validTime(p?.at)))) reject("采集时间不完整，保留原文件",409);
   const recent=index.readings??[];
   if(!Array.isArray(recent) || recent.length>20 || !Array.isArray(index.intraday??[]) ||
      (index.intraday?.length||0)>19 || recent.some((s,i)=>!Number.isSafeInteger(s?.count) || s.count<0 ||
-       !Number.isFinite(Date.parse(s.at)) || s.at>index.at || (i>0 && recent[i-1].at>=s.at)))
+       !validTime(s.at) || s.at>index.at || (i>0 && recent[i-1].at>=s.at)))
     reject("上次统计不完整，保留原文件",409);
   // rc.2 has a complete last read but no summary. Older summaries alone do
   // not contain per-work values, so can never act as comparison anchors.
   if(index.at && recent.at(-1)?.at!==index.at) {
     const count=Object.values(index.history).filter(points=>points.at(-1)?.at===index.at).length;
-    recent.push({at:index.at,count,from:null});
+    return [...recent,{at:index.at,count,from:null}].slice(-20);
   }
-  const prior=recent.filter(s=>s.at<time && Date.parse(s.at)>=Date.parse(time)-90*86400000).slice(-19);
+  return recent;
+}
+function framesFor(index,fields,prior) {
   const frames=new Map(prior.map(s=>[s.at,new Map()]));
   const project=values=>Object.fromEntries(fields.map(k=>
     [k,Number.isSafeInteger(values?.[k]) && values[k]>=0?values[k]:null]));
@@ -112,6 +121,60 @@ function observation(index,platform,rows,time) {
   for(const [id,history] of Object.entries(index.history)) {
     for(const p of history) if(frames.has(p.at)) frames.get(p.at).set(id,project(p.values));
   }
+  return frames;
+}
+
+// Reopen only the public aggregate. Never accept a file path, identity or
+// authenticated run, and never return a list of withdrawn works.
+function publicHistory(store,until) {
+  const platform="classroom", metrics=metricLabels(platform), fields=Object.keys(metrics);
+  const key=sha(JSON.stringify(["pet-insights-v1",platform,catalog.scope]));
+  const file=fileFor(store,key,false);
+  const index=file && fs.existsSync(file)?readIndex(file,key):null;
+  const result={version:1,platform,audience:catalog.audience,source:catalog.source,metrics,
+    readings:[],at:null,comparisons:[]};
+  if(!index) {
+    if(until!==undefined) reject("本机采集记录已改变，请重新打开",409);
+    return result;
+  }
+  if(index.platform!==platform || index.source!==catalog.source || !validTime(index.at))
+    reject("公开榜来源无法核对，保留原文件",409);
+  const recent=readingsFor(index), frames=framesFor(index,fields,recent);
+  const end=until===undefined?index.at:until;
+  for(const {at,count} of recent) {
+    const frame=frames.get(at);
+    if(frame.size!==count) {
+      if(at===index.at) reject("最近一次统计不完整，保留原文件",409);
+      result.readings.push({at,count,totals:null});
+      continue;
+    }
+    const totals={};
+    for(const field of fields) {
+      let total=0;
+      for(const values of frame.values()) {
+        if(values[field]==null) { total=null; break; }
+        total+=values[field];
+        if(!Number.isSafeInteger(total)) reject("统计数值超出有效范围",422);
+      }
+      totals[field]=total;
+    }
+    result.readings.push({at,count,totals});
+  }
+  if(!result.readings.some(p=>p.at===end && p.totals))
+    reject("请选择有完整读数的采集时间",409);
+  result.at=end;
+  const rows=Array.from(frames.get(end),([id,values])=>({id:id.slice(5),values}));
+  for(const p of [...result.readings].reverse()) {
+    if(p.at<end && p.totals)
+      result.comparisons.push(compare(rows,fields,end,p.at,frames.get(p.at)).sample);
+  }
+  return result;
+}
+function observation(index,platform,rows,time) {
+  const labels=metricLabels(platform), fields=Object.keys(labels);
+  const recent=readingsFor(index);
+  const prior=recent.filter(s=>s.at<time && Date.parse(s.at)>=Date.parse(time)-90*86400000).slice(-19);
+  const frames=framesFor(index,fields,prior);
   const comparisons=[], traces=rows.map(()=>[]);
   const intraday=[];
   let byId, next=time;
@@ -187,6 +250,11 @@ class PetInsights {
     if(!["academy","classroom"].includes(platform)) reject("请选择数据来源",400);
     const publicCatalog=platform==="classroom" && body.audience==="public";
     if(body.audience!==undefined && !publicCatalog) reject("不支持此数据范围",400);
+    if(action==="history") {
+      if(!publicCatalog || Object.keys(body).some(k=>!["platform","audience","until"].includes(k)) ||
+        (body.until!==undefined && !validTime(body.until))) reject("只能回看本机的 Class 公开榜汇总",400);
+      return publicHistory(this.store,body.until);
+    }
     if(publicCatalog && !["collect","progress","clear"].includes(action))
       reject("公开榜只提供浏览，不支持账号或归属操作",400);
     const channel=publicCatalog?"classPublic":platform;

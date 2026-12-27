@@ -69,6 +69,7 @@ function publicRow(item) {
     growth:count(item.growth_count),outfits:count(item.outfit_count)};
 }
 
+const publicCatalog={scope:"class-public-v1",audience:"public",source:"/api/community-public/projects"};
 class ClassPublicInsights {
   constructor(drafts,get=fetch) { this.drafts=drafts; this.get=get; }
   ready() { return true; }
@@ -84,8 +85,7 @@ class ClassPublicInsights {
       return response;
     },{project:publicRow,progress});
     checkIdle(this.drafts);
-    return {scope:"class-public-v1",audience:"public",source:"/api/community-public/projects",
-      rows:[...entries.values()]};
+    return {...publicCatalog,rows:[...entries.values()]};
   }
 }
 
@@ -226,4 +226,4 @@ class AcademyInsights {
       feedbackError:withFeedback && !feedback ? (data.isAdmin ? "反馈暂时无法读取" : "仅学院管理员可读取反馈摘要") : null};
   }
 }
-module.exports={metricLabels,ClassInsights,ClassPublicInsights,AcademyInsights,reject,academyRows,issues,inAcademy};
+module.exports={publicCatalog,metricLabels,ClassInsights,ClassPublicInsights,AcademyInsights,reject,academyRows,issues,inAcademy};

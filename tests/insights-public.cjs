@@ -28,8 +28,11 @@ async function verify() {
     fs.mkdirSync(path.join(home,"pet-insights-v1"));
     fs.copyFileSync(file,path.join(home,"pet-insights-v1",key+".json"),fs.constants.COPYFILE_EXCL);
   }
+  const offline=process.env.S2_OFFLINE_ONLY==="1";
+  const block=path.join(home,"no-network.cjs");
+  if(offline) fs.writeFileSync(block,'global.fetch=()=>{throw Error("Unexpected network")};',{flag:"wx"});
   const child=fork(path.join(root,"scripts/studio.cjs"),["serve","--workspace",home,"--port","0"],
-    {silent:true,windowsHide:true,execArgv:[]});
+    {silent:true,windowsHide:true,execArgv:offline?['--require',block]:[]});
   let browser;
   try {
     const [{url}]=await Promise.race([
@@ -48,7 +51,7 @@ async function verify() {
         if(r.url().includes("/insights/v1/")) calls.push(new URL(r.url()).pathname);
         return route.continue();
       }
-      if(r.method()==="GET" && r.resourceType()==="image" && publicImage.test(r.url())) return route.continue();
+      if(!offline && r.method()==="GET" && r.resourceType()==="image" && publicImage.test(r.url())) return route.continue();
       errors.push("unexpected request");
       return route.abort();
     });
@@ -57,6 +60,73 @@ async function verify() {
     await button("Class 公开榜").click();
     assert.equal(calls.length,0);
     assert.equal(await button("打开登录").count(),0);
+    if(offline) {
+      assert(previous,"S2_PUBLIC_BASELINE required for offline history smoke");
+      const saved=path.join(home,"pet-insights-v1",previous.key+".json");
+      const raw=fs.readFileSync(saved);
+      assert.equal((await fetch(url+"/api/insights/v1/history",{method:"POST",body:"{}"})).status,403);
+      const watch=async name=>{
+        const response=page.waitForResponse(r=>r.url().endsWith("/insights/v1/history"));
+        await button(name).click();
+        const result=await (await response).json();
+        await page.waitForSelector(".pi-interval");
+        return result;
+      };
+      const data=await watch("本机记录");
+      assert.equal(data.at,previous.at);
+      assert.equal(data.readings.length,previous.readings.length);
+      assert.equal(await page.isVisible("#pi-grid"),false);
+      const start=page.getByLabel("起点",{exact:true}), end=page.getByLabel("终点",{exact:true});
+      const stats=page.locator(".pi-stat .pi-delta").first();
+      const value=n=>n==null?"无对照":(n>0?"+":"")+n.toLocaleString("zh-CN").replace("-","−");
+      const base=data.comparisons.at(-1);
+      assert(data.comparisons.length>=2,"Supply at least three complete reads");
+      assert.equal(await start.inputValue(),base.from);
+      assert.equal(await stats.textContent(),value(base.counters.support.net));
+      assert.equal(await page.locator(".pi-samples tbody tr").count(),previous.readings.length);
+      for(const [width,height] of [[1366,768],[390,844]]) {
+        await page.setViewportSize({width,height});
+        await page.evaluate(async()=>{scrollTo(0,0);await document.fonts.ready;});
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1 &&
+          document.querySelector(".pi-samples-wrap").scrollWidth<=document.querySelector(".pi-samples-wrap").clientWidth+1));
+        if(output) await page.screenshot({path:path.join(output,"history-"+width+".png"),fullPage:width===390});
+      }
+      const downloading=page.waitForEvent("download");
+      await button("导出汇总 CSV").click();
+      const downloaded=await downloading;
+      const csv=fs.readFileSync(await downloaded.path(),"utf8");
+      const csvRows=csv.trim().split("\r\n");
+      assert.equal(csvRows.length,data.readings.length+1);
+      assert.deepEqual(csvRows.slice(1),data.readings.map(p=>[p.at,p.count,p.totals?.support,p.totals?.reservations].join(",")));
+      assert.doesNotMatch(csv,/work:|https?:|author|credential|[a-f0-9]{32}/i);
+      if(output) await downloaded.saveAs(path.join(output,"public-totals.csv"));
+      await start.selectOption(data.comparisons[0].from);
+      assert.equal(await stats.textContent(),value(data.comparisons[0].counters.support.net));
+      assert.equal(calls.length,1);
+      const changeEnd=async at=>{
+        const response=page.waitForResponse(r=>r.url().endsWith("/insights/v1/history"));
+        await end.selectOption(at);
+        const result=await (await response).json();
+        await page.waitForFunction(()=>!document.querySelector("#pi-source button").disabled);
+        assert.equal(await end.inputValue(),at);
+        return result;
+      };
+      const past=await changeEnd(data.comparisons[0].from);
+      assert.equal(await stats.textContent(),value(past.comparisons.at(-1).counters.support.net));
+      await changeEnd(base.from);
+      assert.equal(await stats.count(),0);
+      await button("返回公开榜").click();
+      assert.equal(await page.locator(".pi-interval").count(),0);
+      await page.reload();
+      await button("Class 公开榜").click();
+      const reopened=await watch("本机记录");
+      assert.deepEqual(reopened,data);
+      assert.deepEqual(fs.readFileSync(saved),raw);
+      assert(calls.every(p=>p.endsWith("/history")));
+      assert.deepEqual(errors,[]);
+      console.log(JSON.stringify({version,offline:true,readings:data.readings,base}));
+      return;
+    }
     const load=async name=>{
       const response=page.waitForResponse(r=>r.url().endsWith("/insights/v1/collect"),{timeout:45000});
       await button(name).click();
@@ -220,9 +290,20 @@ async function verify() {
     // Only report counts for explicitly requested public works. This lookup never claims ownership.
     for(const name of process.argv.slice(3)){
       const matches=rows.filter(r=>r.name===name);
-      console.log(JSON.stringify({name,matches:matches.length,online:matches.filter(r=>r.live && r.visibility==="published").length}));
+      console.log(JSON.stringify({name,matches:matches.length,online:matches.filter(r=>r.live && r.visibility==="published").length,
+        values:matches.length===1?matches[0].values:null}));
     }
-    assert(calls.every(route=>/\/(collect|progress)$/.test(route)));
+    const beforeHistory=calls.length;
+    await button("本机记录").click();
+    await page.waitForSelector(".pi-interval");
+    assert.equal(await page.getByLabel("终点",{exact:true}).inputValue(),data.at);
+    assert.deepEqual(await page.locator(".pi-samples tbody tr").first().locator("td").allTextContents(),
+      [info.total,info.support,info.reservations].map(n=>n==null?"未提供":n.toLocaleString("zh-CN")));
+    assert.deepEqual(calls.slice(beforeHistory),["/api/insights/v1/history"]);
+    await snap("history-live",1366,850);
+    await button("返回公开榜").click();
+    assert.equal(await first.textContent(),top("support"));
+    assert(calls.slice(0,beforeHistory).every(route=>/\/(collect|progress)$/.test(route)));
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify(info));
   } finally {
