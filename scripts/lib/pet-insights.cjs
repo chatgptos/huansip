@@ -280,7 +280,19 @@ class PetInsights {
       if(platform==="academy") await source.disconnect();
       return {cleared:true};
     }
-    if(!["open","collect"].includes(action)) reject("未知数据操作",404);
+    if(!["open","collect","feedback"].includes(action)) reject("未知数据操作",404);
+    // Feedback belongs to the current verified view. Reading it must not
+    // re-collect the catalog, rotate the run or extend the account lifetime.
+    const ticket=this.runs.get(channel);
+    if(action==="feedback") {
+      if(platform!=="academy") reject("此来源不提供学院反馈",400);
+      if(!ticket || ticket.id!==body.run || ticket.connection!==connection ||
+          ticket.until<=this.clock() || !source.ready()) reject("请先重新读取学院目录",409);
+      if(!ticket.feedbackScope) reject("仅学院管理员可读取反馈摘要",403);
+      if(ticket.feedbackTime!=null && this.clock()-ticket.feedbackTime<5000)
+        reject("刚刚读取过反馈，请稍后再试",429);
+      ticket.feedbackTime=this.clock();
+    }
     const withFeedback=platform==="academy" && body.withFeedback===true;
     // Reuse only the sanitized public view. Never cache a signed-in session here.
     if(publicCatalog && task?.snapshot && this.clock()-task.started<60000)
@@ -291,6 +303,12 @@ class PetInsights {
     const current={state:"reading",started:action==="collect"?this.clock():task?.started};
     this.tasks.set(channel,current);
     try {
+      if(action==="feedback") {
+        const feedback=await source.feedback(ticket.feedbackScope);
+        if(!source.ready() || source.connection?.()!==connection || ticket.until<=this.clock() ||
+          this.runs.get(channel)!==ticket) reject("学院登录已失效，请重新读取",401);
+        return {version:1,platform,run:ticket.id,at:new Date(this.clock()).toISOString(),feedback};
+      }
       if(action==="open") {
         const result=await source.open();
         current.state="opened";
@@ -313,12 +331,14 @@ class PetInsights {
       }
       if(connection) connection.phase="detected";
       this.runs.set(channel,{id:result.run,key,connection,until:now+lifetime,
+        feedbackScope:platform==="academy" && data.admin===true ? data.scope : null,
         works:new Set(result.rows.map(row=>row.id))});
       current.canReadFeedback=data.admin===true && !withFeedback;
       return result;
     } catch(err) {
       current.state="failed";
       if(err.loginPage) reject(err.message,err.status);
+      if(action==="feedback" && [401,403].includes(err.status)) this.runs.delete(channel);
       if(err.status===401 && !publicCatalog) {
         if(connection && connection===source.connection?.() && connection.phase==="detected")
           connection.phase="expired";

@@ -171,7 +171,7 @@ function issues(list) {
 
 // Runs solely inside the user-opened official Academy page. Credentials never
 // leave the first-party page. Return a projection, never member data or free text.
-async function inAcademy({site, withFeedback}) {
+async function inAcademy({site, withFeedback, feedbackScope}) {
   if (location.origin!==site) return {error:401};
   const token=localStorage.getItem("tt-auth-token");
   if(!token) return {error:401};
@@ -198,6 +198,17 @@ async function inAcademy({site, withFeedback}) {
   const bytes=new TextEncoder().encode(JSON.stringify(["academy-catalog-v2",site,String(id)]));
   const hash=await crypto.subtle.digest("SHA-256",bytes);
   const scope=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,"0")).join("");
+  async function summaries() {
+    const list=await read("/api/pet-library/admin-feedbacks",{state:"all",offset:0,limit:20});
+    if(token!==localStorage.getItem("tt-auth-token")) return {error:401};
+    if(list.error || !Array.isArray(list.items)) return {error:list.error||502};
+    return {feedback:list.items.map(({id,petId,category,status,createdAt})=>
+      ({id,petId,category,status,createdAt}))};
+  }
+  if(feedbackScope!==undefined) {
+    if(feedbackScope!=="account-v2:"+scope) return {error:401};
+    return summaries();
+  }
   const catalog=await read("/api/pet-library/catalog",{catalogProtocol:3,catalogRevision:window.HSXY_PET_CATALOG_REVISION||""});
   if(catalog.error || !Array.isArray(catalog.pets)) return {error:catalog.error||502};
   const pets=catalog.pets.map(({id,name,series,edition,familyId,previewOnly,likeCount,settings})=>
@@ -207,11 +218,10 @@ async function inAcademy({site, withFeedback}) {
   const data={pets,scope,isAdmin:catalog.isAdmin===true};
   if (withFeedback && data.isAdmin) {
     try {
-      const list=await read("/api/pet-library/admin-feedbacks",{state:"all",offset:0,limit:20});
+      const list=await summaries();
       if(list.error===401) return {error:401};
       if(list.error===403) data.isAdmin=false;
-      if(Array.isArray(list.items)) data.feedback=list.items.map(({id,petId,category,status,createdAt})=>
-        ({id,petId,category,status,createdAt}));
+      if(list.feedback) data.feedback=list.feedback;
     } catch { /* Catalog and feedback have independent availability. */ }
   }
   if (token!==localStorage.getItem("tt-auth-token")) return {error:401};
@@ -226,6 +236,11 @@ class AcademyInsights {
     await this.browser?.close().catch(()=>{});
     this.page=this.browser=null;
     return {connected:false};
+  }
+  async feedback(feedbackScope) {
+    const data=await this.page.evaluate(inAcademy,{site:official,feedbackScope});
+    if(data?.error) throw Object.assign(Error(),{status:data.error});
+    return issues(data?.feedback);
   }
   async collect(progress, withFeedback) {
     if(!this.ready()) reject("请先打开学院登录窗口",401);

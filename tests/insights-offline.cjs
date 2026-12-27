@@ -41,7 +41,7 @@ AcademyInsights.prototype.open=async function(){
   this.page={url:()=>require(path.join(root,"scripts/academy-agent.cjs")).official,
     isClosed:()=>false,evaluate:async(fn,args)=>({scope:"d".repeat(64),isAdmin:true,
       pets:[{id:"test-r1-studio",name:"隔离测试 · 雪地",likeCount:21,settings:{directoryVisible:true}}],
-      feedback:args.withFeedback?[{id:"7b85b489-80aa-49a7-a472-59660f380987",petId:"test-r1-studio",
+      feedback:args.withFeedback||args.feedbackScope?[{id:"7b85b489-80aa-49a7-a472-59660f380987",petId:"test-r1-studio",
         category:"interaction",status:"reviewing",createdAt:"2026-11-21T12:00:00Z",description:"do-not-display"}]:undefined
     })};
   return {opened:true};

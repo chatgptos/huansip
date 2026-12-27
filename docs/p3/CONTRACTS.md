@@ -1,5 +1,7 @@
 # S2 · P3-07 数据中心 v1
 
+**单宠与问题。** 原工作台用来源、作品 ID、localId 与当前授权读数做内存关联。只显示当前已核验的 Class 本人作品与学院可见条目，保留同站多个作品的独立条目。POST /api/insights/v1/feedback 接受 platform=academy、run，需当前窗口、未过期管理员读取资格，并在官方窗口重新核验身份后由学院接口判权。返回独立的 at 与最多 20 条结构化摘要，不重读目录、不续期、不写统计。五秒内重复请求返回 429，换号或管理权限失效时移除资格。待跟进仅含最近一次读取内该宠物的 open、reviewing。未读取或无权限时不显示。兼容旧版 collect 的 withFeedback 参数。
+
 **学院账号隔离。** 只在官方窗口用既有登录态核验身份，按站点和账号计算稳定摘要，再由原数据层生成本机文件键。前端不接收标识与摘要。读取中账号改变、会话失效时不写入。管理员反馈被拒绝时不返回其摘要。rc.6 及之前的 visible-catalog 不能判明归属，保留文件，禁止将其历史和手工关联自动归给任何人。新账号首次读取从新基准开始，已知版本按原精确规则自动匹配，其他关联由本人重新确认。
 
 **本机公开记录。** POST /api/insights/v1/history 沿用工作台本机同源和 CSRF。仅接受 platform=classroom、audience=public 和可选 until（已保存的 ISO UTC 终点）。只读对应的公开索引，不触发采集、登录或续期。返回 metrics、readings（at、count、totals）、选中的 at 与 comparisons。不接受工作区、账号或文件路径参数。无历史返回空列表，旧记录缺少完整分项时 totals 为 null，每个缺值指标也保留 null。无效范围返回 400，记录不匹配或不完整的终点返回 409。CSV 由本机从 readings 生成，只含 UTC 时间和各次总数，缺值留空。不返回作品 ID、名称、署名、缩略图或授权数据。
@@ -8,7 +10,7 @@
 
 **区间对照。** v1 兼容原 `sample` 和 `change`。新增 `comparisons` 按起点倒序，`rows[].trace` 同序给出每份当前作品的起点值及净变化。每个起点都与本次完整结果按 ID 对照，不累加中间变化。跨次未见的作品不推断删除。仍只有汇总的旧记录保留在采集记录，不作为起点。原日末快照不变，`intraday` 仅补记同一个 UTC 日内会被覆盖的分项数值。每个来源保留 90 天内最近 20 次完整读数（含本次），日末历史独立保留。私有读取和公开榜继续隔离，未返回的数值不补零。
 
-仅在原工作台的回环地址，用原 CSRF 和同源验证，POST /api/insights/v1/{open,collect,progress,link,clear}。只接受平台枚举 classroom / academy，无用户指定请求目标。open 打开相应官方登录窗口。collect 由本机用户发起，不轮询平台，progress 查本机状态。响应 version=1、platform、run、at、source、rows，贡献统计和反馈分别保留来源。link 限本次结果中的 workId、run 及已有本机 projectId，null 取消关联。clear 移除本次查看资格，学院关闭独立会话，Class 发布窗口由原发布中心管理。失败返回 PET_DATA_状态码 和 request_id，不回显站点响应或凭据。
+仅在原工作台的回环地址，用原 CSRF 和同源验证，POST /api/insights/v1/{open,collect,progress,link,clear,history,feedback}。只接受平台枚举 classroom / academy，无用户指定请求目标。open 打开相应官方登录窗口。collect 由本机用户发起，不轮询平台，progress 查本机状态。响应 version=1、platform、run、at、source、rows，贡献统计和反馈分别保留来源。link 限本次结果中的 workId、run 及已有本机 projectId，null 取消关联。clear 移除本次查看资格，学院关闭独立会话，Class 发布窗口由原发布中心管理。失败返回 PET_DATA_状态码 和 request_id，不回显站点响应或凭据。
 
 **S2 登录读取。** `progress` 在私有视图返回 `connection`（closed、waiting、detected、verified、expired）。`ready` 仅兼容原窗口状态。传入上次的 `run` 时，`current` 表示该次结果是否仍有效。窗口关闭、登录切换、退出或查看期满后，原关联失效。仅把官方主页面登录请求成功用作提示，读取受保护接口成功后才显示已验证。不会把页面响应体、账号、凭据写入窗口状态。打开窗口不算读数。点击「登录并读取」后等待最多两分钟，只查本机进度。收到登录提示后尝试一次，手动读取、停止等待、切换平台或离开页面都取消剩余等待。失败后由用户重试。
 
@@ -17,7 +19,7 @@
 |Class GET /api/community-public/projects?page=N|公开作品、10 级缩略图、成长图数、附加套装数、作品爱心和预约|仅用户选择公开榜并点击读取时发起。固定源、无登录凭据、拒绝重定向、逐页限速，50 页封顶。公开预览不合并为上架|
 |Class GET /api/developer/community/projects?size=100&page=N|本人作品 id、修订、版本、状态、support_count 爱心、reservation_count 预约|顺序分页，上限 300 份，校验页数、总数、唯一 ID 和前后身份。不可从详情默认值推断爱心|
 |Class GET /api/developer/community/self|作者项目数、已发布数、预约、教师与家庭爱心及更多成长或换装意愿|爱心含资源。作者总量不分配给单宠，意愿不是使用次数|
-|学院 POST /api/auth/verify|仅在官方窗口使用本次已验证的账号标识分隔本机索引|仅本人发起读取时调用。原始返回、账号和凭据不带出窗口，缺少可验证身份则停止。|
+|学院 POST /api/auth/verify|仅在官方窗口使用本次已验证的账号标识分隔本机索引|仅本人发起目录读取或更新管理员反馈时调用。原始返回、账号和凭据不带出窗口，缺少可验证身份则停止。|
 |学院 POST /api/pet-library/catalog|协议 3 可见宠物 id、likeCount、版本|目录可见不证明投稿已通过或可领养，缓存值可能有延迟|
 |学院 POST /api/pet-library/admin-feedbacks|仅管理员主动读取最近 20 条问题的编号、类别、宠物 ID、时间和处理状态|不取详情、不落盘，无联系人、账号或反馈原文。问题不能当作评论|
 

@@ -548,6 +548,47 @@ test("A 401 from the Academy verify route invalidates the open view",async t=>{
   assert.equal(state.connection,"expired");
 });
 
+test("An explicit admin refresh belongs to the verified view and never samples the catalog again",async t=>{
+  const f=setup(t);
+  const {run}=await f.center.dispatch("collect",academyBody);
+  const old=f.data();
+  const refresh=()=>f.center.dispatch("feedback",{...academyBody,run});
+  await assert.rejects(f.center.dispatch("feedback",{...academyBody,run:"wrong"}),e=>e.status===409);
+  await assert.rejects(f.center.dispatch("feedback",{...classBody,run}),e=>e.status===400);
+  f.step(2000);
+  const response=await refresh();
+  assert.equal(response.run,run);
+  assert.equal(response.feedback.length,1);
+  assert.equal(response.feedback[0].petId,aid);
+  assert.doesNotMatch(JSON.stringify(response),/private|contact|description|userId|isolated-principal|scope/);
+  assert.equal(f.data(),old);
+  assert.deepEqual(f.calls,["/api/auth/verify","/api/pet-library/catalog","/api/auth/verify","/api/pet-library/admin-feedbacks"]);
+  await assert.rejects(refresh(),e=>e.status===429);
+  f.step(15*60*1000-1900);
+  await assert.rejects(refresh(),e=>e.status===409);
+  assert.equal(f.calls.length,4);
+});
+test("Non-admin and switched Academy users cannot retrieve a prior moderator's issues",async t=>{
+  const f=setup(t);
+  f.reply.isAdmin=false;
+  const read=()=>f.center.dispatch("collect",academyBody);
+  const refresh=run=>f.center.dispatch("feedback",{...academyBody,run});
+  await assert.rejects(refresh((await read()).run),e=>e.status===403);
+  f.step();
+  f.reply.isAdmin=true;
+  const {run}=await read();
+  f.reply.viewer="another-viewer";
+  await assert.rejects(refresh(run),e=>e.status===401);
+  assert(!f.calls.some(s=>s.endsWith("admin-feedbacks")));
+  await assert.rejects(refresh(run),e=>e.status===409);
+  f.step();
+  const other=await read();
+  f.reply.feedbackFailure=403;
+  await assert.rejects(refresh(other.run),e=>e.status===403);
+  assert.equal((await f.center.dispatch("progress",{...academyBody,run:other.run})).current,false);
+  await assert.rejects(refresh(other.run),e=>e.status===409);
+});
+
 test("Public history can be reopened offline after restart, covering earlier endpoints and missing metrics",async t=>{
   const f=setup(t);
   const read=extra=>new PetInsights(f.store,null,{},f.center.clock).dispatch("history",{...pub,...extra});

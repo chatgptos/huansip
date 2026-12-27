@@ -61,13 +61,13 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   const publicState=row=>row.visibility==="preview"?"preview":row.live===true?"live":"check";
   const publicLabels={all:"全部",live:"已上架",preview:"公开预览",check:"上架待核对"};
   const project=row=>local()?row:row?.localId && projects().find(p=>p.id===row.localId);
-  function state(row) {
-    if(local()){
+  function state(row,site=platform) {
+    if(site==="local"){
       if(row.status!=="published") return "制作中";
       return row.published?.mediaMode==="image-first" ? "图片已入库" : "本机已入库";
     }
-    if(isPublic()) return publicLabels[publicState(row)];
-    if(!isClass()) return row.visibility==="preview"?"预览":"目录可见";
+    if(site==="classPublic") return publicLabels[publicState(row)];
+    if(site==="academy") return row.visibility==="preview"?"预览":"目录可见";
     if(row.visibility==="published" && row.live===true) return "当前版已上架";
     return (stages[row.review]||"状态待核对")+(row.visibility==="published"?" · 有公开版":"");
   }
@@ -114,14 +114,14 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     if(waitUntil) watcher=setTimeout(checkWindows,1500);
   }
   window.addEventListener("focus",checkWindows);
-  function choose(next) {
+  function choose(next,focusId=null) {
     if(busy) return;
     stopWatch();
     loginPhase="closed";
-    archive=null; platform=next; statusFilter="all"; page=0; selected=null; $("search").value=""; say("");
+    archive=null; platform=next; statusFilter="all"; page=0; selected=focusId; $("search").value=local()?"":focusId||""; say("");
     movement="all";byline="";
     setOrder();
-    render();
+    render(focusId);
     checkWindows();
   }
   function setOrder(preserve) {
@@ -165,7 +165,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     const active=platform, previous=snapshots[target];
     const readingPublic=target==="classPublic";
     if(kind==="collect" && !readingPublic) delete snapshots[target];
-    say(({history:"正在读取本机记录…",open:"正在打开官方登录窗口…",collect:"正在读取平台数据…",link:"正在保存本机关联…",clear:"正在清除当前视图…"})[kind]);
+    say(({feedback:"正在读取学院反馈…",history:"正在读取本机记录…",open:"正在打开官方登录窗口…",collect:"正在读取平台数据…",link:"正在保存本机关联…",clear:"正在清除当前视图…"})[kind]);
     render();
     let polling=false;
     const monitor=kind==="collect" && setInterval(async()=>{
@@ -199,6 +199,11 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
         const msg=readingPublic?(previous?.run===result.run?"一分钟内复用上次公开读数。":""):
           "已读取 "+result.rows.length+" 份作品，仅保留本机统计快照。";
         say(result.feedbackError||msg,!!result.feedbackError);
+      } else if(kind==="feedback"){
+        if(result.run!==previous.run) throw Error("请重新读取学院目录");
+        previous.feedback=result.feedback;
+        previous.feedbackAt=result.at;
+        say("反馈更新于 "+when(result.at)+"，保留原作品读数。");
       } else if(kind==="link"){
         const row=current().rows.find(x=>x.id===result.workId);
         row.localId=result.localId; row.link=result.link;
@@ -214,6 +219,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       }
     } catch(e) {
       if(ticket===session){
+        if(kind==="feedback" && previous) previous.feedback=null;
         say(e.message+(previous && readingPublic && kind==="collect"?" 仍显示上次公开读数。":""),true);
       }
     } finally {
@@ -223,6 +229,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
         if(kind==="history" && body.until)
           $("source").querySelector('[aria-label="终点"]')?.focus({preventScroll:true});
         if(kind==="open" && waitUntil) watcher=setTimeout(checkWindows,1200);
+        else if(kind==="feedback") checkWindows();
         else if(!readingPublic && kind==="collect" && !current()) checkWindows();
       }
     }
@@ -529,13 +536,16 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     if(filter==="entered") return row.change.entered;
     return Object.values(row.change.delta).some(v=>filter==="up"?v>0:v<0);
   }
-  function filters(rows) {
+  function filters(rows,links) {
     const bar=$("movement");
     bar.replaceChildren();
-    bar.hidden=!current()?.sample?.from;
-    if(bar.hidden) return;
-    for(const [id,label] of [["all","不限"],["entered","新出现"],["up","有增长"],["down","有下降"]]){
-      const n=rows.filter(r=>moved(r,id)).length;
+    const options=local()?[["all","全部档案"],["classroom","关联 Class"],["academy","关联学院"],["both","两站关联"]]:
+      [["all","不限"],["entered","新出现"],["up","有增长"],["down","有下降"]];
+    bar.hidden=local()?!links.size:!current()?.sample?.from;
+    if(bar.hidden) {movement="all";return rows;}
+    const keep=(row,key)=>local()?mapped(links.get(row.id),key):moved(row,key);
+    for(const [id,label] of options){
+      const n=rows.filter(r=>keep(r,id)).length;
       const control=button(label+" "+count(n),()=>{
         movement=id;page=0;selected=null;list();
         bar.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
@@ -544,6 +554,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       control.setAttribute("aria-pressed",String(id===movement));
       bar.append(control);
     }
+    return rows.filter(row=>keep(row,movement));
   }
   function source() {
     const box=$("source"), s=current();
@@ -572,7 +583,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     }
     if(s?.contributor) controls.append(button("核对公开状态",()=>action("collect",{},"classPublic")));
     if(!isClass() && s?.admin)
-      controls.append(button("读取反馈摘要",()=>action("collect",{withFeedback:true})));
+      controls.append(button(s.feedback?"更新反馈摘要":"读取反馈摘要",()=>action("feedback",{run:s.run})));
     if(s || (!isClass() && loginPhase!=="closed")) controls.append(button(isClass()?"清除显示":"关闭连接",()=>action("clear")));
     intro.append(copy,controls);
     box.append(intro);
@@ -600,7 +611,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
         rows.append(line);
       }
       box.append(details("学院反馈 · 最近 "+s.feedback.length+" 条",rows,
-        note("仅显示最近 20 条问题摘要，反馈内容与处理操作留在学院后台。")));
+        note("反馈读取于 "+when(s.feedbackAt||s.at)+"。仅显示最近 20 条问题摘要，反馈内容与处理操作留在学院后台。")));
     }
   }
   function focusDetail(){
@@ -668,7 +679,79 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     return section;
   }
   function countAbs(n){return (n<0?"−":"")+count(Math.abs(n));}
-  function profile(row) {
+  // Only join exact, permission-scoped local mappings. A public author
+  // byline or the same display name is never evidence of ownership.
+  function localLinks() {
+    const groups=new Map();
+    for(const platform of ["classroom","academy"]) {
+      const feed=snapshots[platform];
+      if(!feed) continue;
+      for(const work of feed.rows) {
+        if(!work.localId) continue;
+        if(!groups.has(work.localId)) groups.set(work.localId,[]);
+        groups.get(work.localId).push({feed,work});
+      }
+    }
+    return groups;
+  }
+  function mapped(rows,key) {
+    const has=site=>rows?.some(r=>r.feed.platform===site)??false;
+    if(key==="both") return has("classroom") && has("academy");
+    return key==="all" || has(key);
+  }
+  function issueSummary(feed,work) {
+    if(!feed.feedback) return null;
+    const issues=feed.feedback.filter(i=>i.petId===work.id);
+    const lines=div("pi-work-issues");
+    const active=issues.filter(i=>i.status==="open" || i.status==="reviewing").length;
+    for(const issue of issues) {
+      const line=div("pi-work-issue");
+      line.append(el("span",issueNames[issue.category]||"分类待核对"),
+        badge(issueStates[issue.status]||"状态待核对"),el("time",issue.at?timing(issue.at):"未提供"));
+      lines.append(line);
+    }
+    const scope=timing(feed.feedbackAt||feed.at)+" 读取 · 仅统计最近 "+count(feed.feedback.length)+" 条学院反馈。";
+    return issues.length ? details("相关反馈 "+count(issues.length)+" 条 · 待跟进 "+count(active)+" 条",lines,note(scope)):
+      note("最近的学院反馈中未见这只宠物。");
+  }
+  function feedbackCard({feed,work}) {
+    const card=div("pi-linked "+feed.platform);
+    const intro=div("pi-linked-title");
+    const classWork=feed.platform==="classroom";
+    intro.append(el("strong",classWork?"Class":"幻兽学院"),badge(state(work,feed.platform)));
+    const cardTitle=button(work.name+" ↗",()=>{choose(feed.platform,work.id);focusDetail();},"pi-open-work");
+    cardTitle.setAttribute("aria-label","查看"+names[feed.platform]+" · "+work.name);
+    intro.append(cardTitle);
+    const line=div("pi-values");
+    for(const [key,label] of Object.entries(feed.metrics)) {
+      const item=el("span",label+" ");
+      item.append(el("strong",count(work.values[key])));
+      if(work.change && !work.change.entered) {
+        const delta=work.change.delta[key];
+        item.append(delta===0?el("span","持平",{class:"pi-delta"}):changeText(delta));
+      }
+      line.append(item);
+    }
+    const from=feed.sample.from;
+    const period=from && !work.change?.entered ? "对照 "+timing(from)+" → "+timing(feed.at) :
+      "读取于 "+timing(feed.at)+(work.change?.entered?" · 新出现":"");
+    card.append(intro,line,note(period));
+    const summary=issueSummary(feed,work);
+    if(summary) card.append(summary);
+    return card;
+  }
+  function platformFeedback(dest,associated) {
+    dest.append(el("h3","平台反馈"));
+    if(!associated.length) {
+      dest.append(note("读取平台数据后，在作品详情中选择「管理本机关联」，就能在此查看反馈。"));
+      return;
+    }
+    const links=div("pi-links");
+    for(const entry of associated) links.append(feedbackCard(entry));
+    dest.append(links);
+    if(associated.length>1) dest.append(note("各站分别计数。点击作品名称可查看版本和趋势。"));
+  }
+  function profile(row,links) {
     const dest=$("detail"), p=project(row),s=current();
     dest.replaceChildren();
     if(!row){dest.hidden=true;return;}
@@ -683,15 +766,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
         dest.append(note("图片先行入库，仍可补充 "+p.published.videoPending.length+" 段视频。"));
       dest.append(pairs([["分类",series[p.series]||p.series],["制作规格",p.target==="classroom"?"Class · 双套装 20 图":"学院 · 五形态与四段视频"],
         ["署名",p.author_name],["更新",when(p.updatedAt)]]));
-      const associated=Object.values(snapshots).flatMap(feed=>feed.rows.filter(x=>x.localId===p.id)
-        .map(x=>({feed,x})));
-      const links=div("pi-links");
-      for(const {feed,x} of associated){
-        links.append(button(names[feed.platform]+" · "+x.name+" ↗",()=>{
-          choose(feed.platform);$("search").value=x.id;selected=x.id;list();focusDetail();
-        }));
-      }
-      dest.append(el("h3","平台关联"),associated.length?links:note("切换到上方平台读取作品后，可在详情里关联本机档案。"));
+      platformFeedback(dest,links.get(p.id)||[]);
       dest.append(details("本机版本与来源",pairs([["档案 ID",p.id],["来源说明",p.source_note],
         ...[...(p.publications||[])].reverse().map(v=>["R"+v.version,when(v.at)])]),note("本机入库与平台审核、上架分开记录。")));
       dest.append(button("查看制作记录",()=>openProject(p.id),"primary"));
@@ -726,9 +801,12 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
         dest.append(pairs(info));
         if(comparing() && publicMatch(row)){
           dest.append(button("查看公开版",()=>{
-            choose("classPublic");$("search").value=row.id;selected=row.id;list();focusDetail();
+            choose("classPublic",row.id);focusDetail();
           }));
         }
+        if(p) dest.append(button("查看本机档案",()=>{choose("local",p.id);focusDetail();},"pi-open-local"));
+        const feedback=issueSummary(s,row);
+        if(feedback) dest.append(feedback);
         const mapper=div("pi-map");
         const select=el("select",null,{"aria-label":"关联的本机档案"});
         select.append(el("option","不关联",{value:""}),...projects().map(x=>el("option",x.name+" · "+x.id,{value:x.id})));
@@ -761,7 +839,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     };
     bar.append(select,el("span","",{"aria-live":"polite",class:"pi-muted"}));
   }
-  function list() {
+  function list(focusId) {
     const q=$("search").value.toLowerCase().trim(), sort=$("sort").value;
     const metrics=metricNames();
     const net=sort.startsWith("net-"), key=net?sort.slice(4):sort;
@@ -770,8 +848,8 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       (!byline || item.author===byline) &&
       (statusFilter==="all" || (comparing()?comparison(item):publicState(item))===statusFilter) &&
       [item.name,item.id,item.author,item.edition].some(v=>v?.toLowerCase().includes(q)));
-    filters(matches);
-    const rows=matches.filter(row=>moved(row,movement));
+    const links=local()?localLinks():null;
+    const rows=filters(matches,links);
     if(isPublic() && $("authors").lastElementChild)
       $("authors").lastElementChild.textContent="筛选结果 "+count(rows.length)+" 份"+(byline?" · 按署名，非账号":"");
     if(sort==="name") rows.sort((a,b)=>a.name.localeCompare(b.name,"zh-CN"));
@@ -782,6 +860,10 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     });
     const pages=Math.max(1,Math.ceil(rows.length/tabSize));
     page=Math.min(page,pages-1);
+    if(focusId) {
+      const found=rows.findIndex(row=>row.id===focusId);
+      if(found>=0) page=Math.floor(found/tabSize);
+    }
     const visibleRows=rows.slice(page*tabSize,(page+1)*tabSize);
     if(!visibleRows.some(x=>x.id===selected)) selected=visibleRows[0]?.id;
     $("results").replaceChildren();
@@ -795,7 +877,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       const item=button(null,()=>{
         selected=row.id;
         for(const sibling of $("results").querySelectorAll("button")) sibling.setAttribute("aria-pressed",String(sibling===item));
-        profile(row);focusDetail();
+        profile(row,links);focusDetail();
       },"pi-entry");
       item.setAttribute("aria-pressed",String(row.id===selected));
       const meta=div("pi-copy");
@@ -811,6 +893,9 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
         item.append(el("b",String(rank+1)));
       }
       const value=el("span",amount,{class:"pi-value"});
+      const associated=links?.get(row.id);
+      if(associated) value.append(el("span",mapped(associated,"both")?"两站关联":
+        mapped(associated,"classroom")?"关联 Class":"关联学院",{class:"pi-fresh"}));
       if(row.change?.entered) value.append(el("span","新出现",{class:"pi-fresh"}));
       else if(row.change){
         const deltas=el("span",null,{class:"pi-row-change"});
@@ -829,9 +914,9 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     prev.disabled=page===0;
     next.disabled=page>=pages-1;
     $("pages").append(prev,el("span", (page+1)+" / "+pages+" 页 · "+rows.length+" 份"),next);
-    profile(visibleRows.find(x=>x.id===selected));
+    profile(visibleRows.find(x=>x.id===selected),links);
   }
-  function render() {
+  function render(focusId) {
     const all=projects();
     $("summary").textContent=all.length+" 份本机档案 · "+all.filter(x=>x.status==="published").length+" 份已入库";
     $("tabs").replaceChildren(...Object.entries(names).map(([id,text])=>{
@@ -843,7 +928,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     readings();
     authorFilter();
     $("grid").hidden=!local() && !current();
-    if(!$("grid").hidden) list();
+    if(!$("grid").hidden) list(focusId);
     else { $("detail").replaceChildren();$("results").replaceChildren();$("pages").replaceChildren();$("movement").replaceChildren(); }
     if(busy) document.querySelectorAll("#insight-panel button").forEach(b=>b.disabled=true);
   }
