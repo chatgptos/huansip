@@ -63,7 +63,9 @@ function publicRow(item) {
   else if(url==="/api/community-public/projects/"+id+"/image/10" ||
     /^\/api\/creator-media55\/[a-f0-9]{64}\.webp$/.test(url))
     thumbnail="https://class.bjcwyuan.com"+url;
+  const updated=count(item.updated_at);
   return {id,name,author,visibility,live,values,thumbnail,
+    updatedAt:updated && updated<=8640000000000 ? new Date(updated*1000).toISOString():null,
     growth:count(item.growth_count),outfits:count(item.outfit_count)};
 }
 

@@ -3,7 +3,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   const $=id=>document.getElementById("pi-"+id);
   const names={local:"本机档案",classPublic:"Class 公开榜",classroom:"Class 我的作品",academy:"幻兽学院"};
   const series={dreamy:"梦幻",cosmic:"星空",mythology:"神话","hot-blooded":"热血"};
-  const metrics={likes:"喜欢",support:"爱心",reservations:"预约"};
+  const metricNames=()=>current()?.metrics||{};
   const stages={draft:"草稿",pending:"审核中",preview:"预览",published:"已通过",rejected:"已退回",withdrawn:"已撤回"};
   const issueNames={image:"图片或显示",interaction:"互动或进化",source:"来源或版权",other:"其他"};
   const issueStates={open:"待处理",reviewing:"跟进中",resolved:"已处理",dismissed:"已说明"};
@@ -14,7 +14,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   const tabSize=8;
   let platform="local", selected=null, page=0, visible=false, session=0, busy=false;
   let snapshots={}, timer, days=30;
-  let statusFilter="all";
+  let statusFilter="all", movement="all", byline="";
   const isPublic=()=>platform==="classPublic";
   const request=(action,body={},channel=platform)=>api("/api/insights/v1/"+action,channel==="classPublic"?
     {platform:"classroom",audience:"public"}:{platform,...body});
@@ -74,15 +74,26 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   function choose(next) {
     if(busy) return;
     platform=next; statusFilter="all"; page=0; selected=null; $("search").value=""; say("");
-    const options=local()?[["time","最近更新"],["name","名称排序"],["versions","版本最多"]]:
-      [["time","平台顺序"],["name","名称排序"],...(isClass()?[["support","爱心排行"],["reservations","预约排行"]]:[["likes","喜欢排行"]])];
-    $("sort").replaceChildren(...options.map(([value,text])=>el("option",text,{value})));
-    if(isPublic()) $("sort").value="support";
+    movement="all";byline="";
+    setOrder();
     render();
+  }
+  function setOrder(preserve) {
+    const sort=$("sort"), selected=preserve?sort.value:"";
+    const fields=Object.entries(metricNames());
+    const options=local()?[["time","最近更新"],["name","名称排序"],["versions","版本最多"]]:
+      [["time",isPublic()?"最近更新":"平台顺序"],["name","名称排序"],...fields.map(([k,name])=>[k,name+"排行"])];
+    if(current()?.sample?.from) for(const [key,name] of fields)
+      options.push(["net-"+key,name+"净变化"]);
+    sort.replaceChildren(...options.map(([value,text])=>el("option",text,{value})));
+    if(options.some(([value])=>value===selected)) sort.value=selected;
+    else if(isPublic() && fields.length) sort.value=fields[0][0];
   }
   function forget() {
     clearTimeout(timer);
-    snapshots={};
+    snapshots={};byline="";
+    $("authors").replaceChildren();
+    $("movement").replaceChildren();
     $("source").replaceChildren();
     $("results").replaceChildren();
     $("detail").replaceChildren();
@@ -123,8 +134,9 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       if(ticket!==session || !visible) return;
       if(kind==="collect"){
         snapshots[target]=result;
-        if(active===target) {
-          page=0;selected=null;statusFilter="all";
+        if(active===target && previous?.run!==result.run) {
+          setOrder(!!previous);
+          page=0;selected=null;statusFilter="all";movement="all";
           $("search").value="";
         }
         expire();
@@ -136,7 +148,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
         row.localId=result.localId; row.link=result.link;
         say(row.localId?"已关联本机档案，平台作品未改动。":"已解除关联，原作品仍然保留。");
       } else if(kind==="clear"){
-        delete snapshots[target]; selected=null;statusFilter="all";
+        delete snapshots[target]; selected=null;statusFilter="all";movement="all";byline="";
         say(isPublic()?"已清除本页公开榜。":isClass()?"已清除本页数据。原发布中心的登录窗口保持打开。":"已关闭学院登录窗口。");
       } else say("请在官方窗口完成登录，然后点击「读取数据」。");
     } catch(e) {
@@ -182,7 +194,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   }
   function catalog(box,s) {
     const intro=div("pi-source"), copy=div("pi-copy"), controls=div("pi-controls");
-    copy.append(el("strong","班级宠物园 · 公开作品"),
+    copy.append(el("strong","班级宠物园 · 全站公开作品"),
       note(s?"更新于 "+when(s.at)+" · 爱心和预约按作品累计":"无需登录，按爱心或预约查看公开作品。"));
     controls.append(button(s?"更新公开榜":"读取公开榜",()=>action("collect"),"primary"));
     if(s) controls.append(button("清除显示",()=>action("clear")));
@@ -194,6 +206,74 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     box.append(metricCards([["公开作品",s.rows.length],["已上架",s.rows.filter(r=>publicState(r)==="live").length],
       ["作品爱心",total("support")],["作品预约",total("reservations")]]),
       statusChoices(s.rows,publicLabels,publicState));
+  }
+  const signed=n=>n==null?"无对照":(n>0?"+":"")+countAbs(n);
+  const timing=iso=>new Date(iso).toLocaleString("zh-CN",{
+    month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
+  function changeText(value) {
+    return el("span",signed(value),{class:"pi-delta "+(value>0?"pi-gain":value<0?"pi-loss":"")});
+  }
+  function readings() {
+    const s=current();
+    if(!s?.sample) return;
+    const stats=s.sample;
+    const block=div("pi-observation");
+    if(!stats.from) {
+      block.append(note("已记录首次读数。下次更新可查看新出现的作品和反馈变化。"));
+      $("source").append(block);
+      return;
+    }
+    const keys=Object.keys(metricNames());
+    const changes=div("pi-summary-line");
+    changes.append(el("strong","较 "+timing(stats.from)),el("span","新出现 "+count(stats.entered)),
+      el("span","本次未见 "+count(stats.missing)));
+    for(const key of keys) {
+      const stat=stats.counters[key], item=el("span",metricNames()[key]+"净变化 ");
+      item.append(changeText(stat.net));
+      changes.append(item);
+    }
+    const history=div("pi-log");
+    const header=el("div");
+    for(const title of ["读取时间","作品","新出现 / 未见",...keys.map(k=>metricNames()[k]+"变化")])
+      header.append(el("strong",title));
+    history.append(header);
+    for(const record of [...s.readings].reverse()){
+      const line=el("div");
+      line.append(el("time",when(record.at),{datetime:record.at}),el("span",count(record.count)),
+        el("span",record.from?count(record.entered)+" / "+count(record.missing):"基准读数"));
+      for(const k of keys) line.append(changeText(record.counters?.[k]?.net));
+      history.append(line);
+    }
+    const detail=details("采集记录 · "+s.readings.length,
+      note("上次和本次都可见的作品有 "+count(stats.matched)+" 份。只比较同一作品两次都有的读数，新出现不等于新上架，未见不等于删除。"),
+      ...keys.map(k=>{
+        const c=stats.counters[k];
+        return note(metricNames()[k]+"可比 "+count(c.matched)+" 份，增加 "+count(c.increased)+" 份，减少 "+count(c.decreased)+" 份。");
+      }),history);
+    block.append(changes,detail);
+    $("source").append(block);
+  }
+  function moved(row,filter) {
+    if(filter==="all") return true;
+    if(!row.change) return false;
+    if(filter==="entered") return row.change.entered;
+    return Object.values(row.change.delta).some(v=>filter==="up"?v>0:v<0);
+  }
+  function filters(rows) {
+    const bar=$("movement");
+    bar.replaceChildren();
+    bar.hidden=!current()?.sample?.from;
+    if(bar.hidden) return;
+    for(const [id,label] of [["all","不限"],["entered","新出现"],["up","有增长"],["down","有下降"]]){
+      const n=rows.filter(r=>moved(r,id)).length;
+      const control=button(label+" "+count(n),()=>{
+        movement=id;page=0;selected=null;list();
+        bar.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+      });
+      control.disabled=id!=="all" && n===0 && movement!==id;
+      control.setAttribute("aria-pressed",String(id===movement));
+      bar.append(control);
+    }
   }
   function source() {
     const box=$("source"), s=current();
@@ -245,7 +325,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     }
   }
   function trend(row,key){
-    const section=div("pi-trend");
+    const metrics=metricNames(), section=div("pi-trend");
     const controls=div("pi-range"), body=div("pi-range-body");
     const indicator=el("select",null,{"aria-label":"趋势指标"});
     for(const k of Object.keys(row.values)) indicator.append(el("option",metrics[k]+"变化",{value:k}));
@@ -312,13 +392,24 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
         ...[...(p.publications||[])].reverse().map(v=>["R"+v.version,when(v.at)])]),note("本机入库与平台审核、上架分开记录。")));
       dest.append(button("查看制作记录",()=>openProject(p.id),"primary"));
     } else {
+      const metrics=metricNames(), sort=$("sort").value.replace(/^net-/,"");
       const fields=Object.entries(row.values).map(([key,v])=>[metrics[key],v]);
-      const key=Object.hasOwn(row.values,$("sort").value)?$("sort").value:Object.keys(row.values)[0];
-      dest.append(metricCards(fields),trend(row,key));
+      const key=Object.hasOwn(row.values,sort)?sort:Object.keys(row.values)[0];
+      const cards=metricCards(fields);
+      if(row.change && !row.change.entered){
+        Object.values(row.change.delta).forEach((v,i)=>{
+          const caption=changeText(v);
+          if(v!=null) caption.prepend("较上次 ");
+          cards.children[i].append(caption);
+        });
+      }
+      dest.append(cards);
+      if(row.change?.entered) dest.append(note("上次读数中未见这份作品，已有反馈不计入净变化。"));
+      dest.append(trend(row,key));
       if(isPublic()) {
-        dest.append(pairs([["来源",names[platform]],["作品 ID",row.id],
+        dest.append(pairs([["来源",names[platform]],["作品 ID",row.id],["平台更新",when(row.updatedAt)],
           ["成长形象",count(row.growth)],["附加套装",count(row.outfits)],["公开署名",row.author]]),
-          note("附加套装不含基础形象。公开版本与在用版本一致时显示已上架。预约和爱心不代表领养人数。"));
+          note("附加套装不含基础形象。仅公开版本与在用版本一致时显示已上架。更新时间可能来自修订。"));
       } else {
         const info=[["来源",names[platform]],["作品 ID",row.id],["平台版本",row.version||row.revision?.toString()],
           ["已关联",p?.name || "未关联"]];
@@ -348,14 +439,43 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     const back=button("返回列表",()=>$("results").scrollIntoView({block:"start"}),"pi-top");
     dest.append(back);
   }
+  function authorFilter() {
+    const bar=$("authors");
+    bar.replaceChildren();
+    bar.hidden=!isPublic() || !current();
+    if(bar.hidden) return;
+    const totals=new Map();
+    for(const {author} of current().rows) if(author) totals.set(author,(totals.get(author)||0)+1);
+    const select=el("select",null,{"aria-label":"按公开署名筛选"});
+    select.append(el("option","全部公开署名",{value:""}));
+    for(const [name,n] of [...totals].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0],"zh-CN")))
+      select.append(el("option",name+" · "+count(n)+" 份",{value:name}));
+    if(!totals.has(byline)) byline="";
+    select.value=byline;
+    select.onchange=()=>{
+      byline=select.value; movement="all"; selected=null;page=0;list();
+    };
+    bar.append(select,el("span","",{"aria-live":"polite",class:"pi-muted"}));
+  }
   function list() {
     const q=$("search").value.toLowerCase().trim(), sort=$("sort").value;
-    const rows=(local()?projects():current()?.rows||[]).filter(item=>
+    const metrics=metricNames();
+    const net=sort.startsWith("net-"), key=net?sort.slice(4):sort;
+    const score=item=>net?item.change?.delta[key]:item.values[key];
+    const matches=(local()?projects():current()?.rows||[]).filter(item=>
+      (!byline || item.author===byline) &&
       (statusFilter==="all" || (comparing()?comparison(item):publicState(item))===statusFilter) &&
       [item.name,item.id,item.author,item.edition].some(v=>v?.toLowerCase().includes(q)));
+    filters(matches);
+    const rows=matches.filter(row=>moved(row,movement));
+    if(isPublic() && $("authors").lastElementChild)
+      $("authors").lastElementChild.textContent="筛选结果 "+count(rows.length)+" 份"+(byline?" · 按署名，非账号":"");
     if(sort==="name") rows.sort((a,b)=>a.name.localeCompare(b.name,"zh-CN"));
     if(sort==="versions") rows.sort((a,b)=>(b.publications?.length||0)-(a.publications?.length||0));
-    if(Object.hasOwn(metrics,sort)) rows.sort((a,b)=>(b.values[sort]??-1)-(a.values[sort]??-1));
+    if(Object.hasOwn(metrics,key)) rows.sort((a,b)=>{
+      const x=score(a),y=score(b);
+      return x==null ? (y==null?0:1) : y==null?-1:y-x;
+    });
     const pages=Math.max(1,Math.ceil(rows.length/tabSize));
     page=Math.min(page,pages-1);
     const visibleRows=rows.slice(page*tabSize,(page+1)*tabSize);
@@ -363,8 +483,10 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     $("results").replaceChildren();
     $("pages").replaceChildren();
     if(!rows.length) {
-      $("results").append(note(q?"没有符合条件的作品。":local()?"创建作品后，这里会显示本机档案。":"本次未读到作品。"));
+      $("results").append(note(q || statusFilter!=="all" || movement!=="all" ? "没有符合条件的作品。":
+        local()?"创建作品后，这里会显示本机档案。":"本次未读到作品。"));
     }
+    const ranked=Object.hasOwn(metrics,key) && rows.some(r=>score(r)!=null && score(r)!==score(rows[0]));
     for(const [i,row] of visibleRows.entries()){
       const item=button(null,()=>{
         selected=row.id;
@@ -379,9 +501,24 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       const amount=local()?(row.status==="published" && row.published?.mediaMode==="image-first" ?
         "图片已入库" : row.progress.completedSlots+" / "+row.progress.required+" 项"):
         Object.entries(row.values).map(([key,v])=>metrics[key]+" "+count(v)).join("  ·  ");
-      if(Object.hasOwn(metrics,sort) && row.values[sort]!=null)
-        item.append(el("b",String(page*tabSize+i+1)));
-      item.append(picture(project(row),row),meta,el("span",amount,{class:"pi-value"}));
+      if(ranked && score(row)!=null){
+        let rank=page*tabSize+i;
+        while(rank>0 && score(rows[rank-1])===score(row)) rank--;
+        item.append(el("b",String(rank+1)));
+      }
+      const value=el("span",amount,{class:"pi-value"});
+      if(row.change?.entered) value.append(el("span","新出现",{class:"pi-fresh"}));
+      else if(row.change){
+        const deltas=el("span",null,{class:"pi-row-change"});
+        for(const [k,v] of Object.entries(row.change.delta)){
+          if(net?k!==key:!v) continue;
+          const diff=changeText(v);
+          diff.prepend(metrics[k]+(net?"变化 ":" "));
+          deltas.append(diff);
+        }
+        if(deltas.childElementCount) value.append(deltas);
+      }
+      item.append(picture(project(row),row),meta,value);
       $("results").append(item);
     }
     const prev=button("上一页",()=>{page--;list();}),next=button("下一页",()=>{page++;list();});
@@ -399,9 +536,11 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       return tab;
     }));
     source();
+    readings();
+    authorFilter();
     $("grid").hidden=!local() && !current();
     if(!$("grid").hidden) list();
-    else { $("detail").replaceChildren();$("results").replaceChildren();$("pages").replaceChildren(); }
+    else { $("detail").replaceChildren();$("results").replaceChildren();$("pages").replaceChildren();$("movement").replaceChildren(); }
     if(busy) document.querySelectorAll("#insight-panel button").forEach(b=>b.disabled=true);
   }
   $("search").oninput=$("sort").onchange=()=>{page=0;selected=null;list();};

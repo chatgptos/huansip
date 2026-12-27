@@ -68,6 +68,10 @@ function observation(index,platform,rows,time) {
   if(!Array.isArray(recent) || (recent.length && recent.at(-1).at===index.at &&
     recent.at(-1).count!==previous.size)) reject("上次统计不完整，保留原文件",409);
   const comparable=index.at && time>index.at;
+  // rc.2 has a complete last read but no summary log. Recover only the known
+  // timestamp and count, never invent an earlier total or a change.
+  if(comparable && recent.at(-1)?.at!==index.at)
+    recent.push({at:index.at,count:previous.size,from:null});
   const counters=Object.fromEntries(fields.map(k=>[k,{matched:0,net:null,increased:0,decreased:0}]));
   const sample={at:time,count:rows.length,from:comparable?index.at:null};
   const byId=new Map();

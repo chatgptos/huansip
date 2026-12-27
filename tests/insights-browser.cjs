@@ -60,6 +60,8 @@ async function test() {
     for(const days of [40,2,1]){
       fake.api.listForInsights=async page=>{
         const data=await list(page);
+        data.items[0].support_count=1;
+        data.items[2].id="9".repeat(32); // The present-day third work is new to this feed.
         data.items[1].support_count=days===40?15:10-3*days;
         return data;
       };
@@ -68,7 +70,10 @@ async function test() {
     }
     child=fork(path.join(root,"scripts/studio.cjs"),["serve","--workspace",home,"--port","0"],
       {silent:true,windowsHide:true,execArgv:["--require",require.resolve("./insights-offline.cjs")]});
-    const [{url}]=await once(child,"message",{signal:AbortSignal.timeout(30000)});
+    const [{url}]=await Promise.race([
+      once(child,"message",{signal:AbortSignal.timeout(30000)}),
+      once(child,"exit").then(([code])=>{throw Error("Workbench exited before startup: "+code);})
+    ]);
     const health=await (await fetch(url+"/api/health")).json();
     assert.equal(health.capabilities.petInsights,1);
     assert.equal(health.version,require(path.join(root,"package.json")).version);
@@ -117,6 +122,31 @@ async function test() {
         console.log("offline Class screen",await p.textContent("#pi-note"),errors);
         throw err;
       });
+      await p.selectOption("#pi-sort","net-support");
+      if(width===1366) {
+        assert.match(await p.locator(".pi-entry").first().innerText(),/海星/);
+        assert.match(await p.locator(".pi-entry").nth(1).innerText(),/爱心变化 −1/);
+        assert.match(await p.locator(".pi-entry").last().innerText(),/新出现/);
+        await click("有增长 1");
+        assert.equal(await p.locator(".pi-entry").count(),1);
+        assert.match(await p.innerText("#pi-detail"),/较上次 \+3/);
+        await click("有下降 1");
+        assert.match(await p.innerText("#pi-detail"),/较上次 −1/);
+        await p.locator("#pi-movement button").filter({hasText:"新出现"}).click();
+        assert.match(await p.innerText("#pi-detail"),/上次读数中未见/);
+        await click("不限 3");
+      } else {
+        // Same workspace, same counts. A second complete read has no movement.
+        assert.equal(await p.getByRole("button",{name:"新出现 0",exact:true}).isDisabled(),true);
+        assert.equal(await p.getByRole("button",{name:"有增长 0",exact:true}).isDisabled(),true);
+        assert.match(await p.innerText("#pi-detail"),/较上次 0/);
+      }
+      const log=p.locator(".pi-observation summary");
+      await log.click();
+      assert.equal(await p.locator(".pi-log>div").count(),width===1366?5:6);
+      assert.match(await p.locator(".pi-summary-line").innerText(),width===1366?/本次未见 1/:/本次未见 0/);
+      await screen("deltas-isolated");
+      await log.click();
       await p.selectOption("#pi-sort","support");
       assert.match(await p.locator(".pi-entry").first().innerText(),/海星/);
       assert.match(await p.locator(".pi-entry").last().innerText(),/未提供/);
@@ -150,6 +180,15 @@ async function test() {
       assert.equal(await p.locator(".pi-entry").count(),1);
       assert.equal(await p.locator(".pi-map").count(),0);
       assert.doesNotMatch(await p.innerText("#insight-panel"),/本机关联|旧版海星 · 审核中|隔离测试 · 海星伙伴/);
+      await p.fill("#pi-search","");
+      await p.selectOption("#pi-authors select","测试作者");
+      assert.equal(await p.locator(".pi-entry").count(),2);
+      await p.selectOption("#pi-authors select","测试作者甲");
+      assert.equal(await p.locator(".pi-entry").count(),1);
+      assert.match(await p.innerText("#pi-detail"),/隔离测试 · 草稿/);
+      await p.fill("#pi-search","不存在的名字");
+      assert.equal(await p.isVisible("#pi-detail"),false);
+      await p.fill("#pi-search","");
       await click("本机档案");
       assert.equal(await p.locator(".pi-links button").count(),1);
       await click("幻兽学院");

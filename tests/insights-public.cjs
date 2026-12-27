@@ -12,11 +12,30 @@ async function verify() {
   const home=fs.mkdtempSync(path.join(os.tmpdir(),"p3-view-"));
   const output=process.argv[2]&&path.resolve(process.argv[2]);
   if(output) fs.mkdirSync(output,{recursive:true});
+  // Optional earlier public snapshot. Copy just the public index into the temporary
+  // workspace; no author workspace, private receipts, or account data are traversed.
+  let previous;
+  if(process.env.S2_PUBLIC_BASELINE){
+    const key=require("node:crypto").createHash("sha256")
+      .update(JSON.stringify(["pet-insights-v1","classroom","class-public-v1"])).digest("hex");
+    const file=path.join(process.env.S2_PUBLIC_BASELINE,"pet-insights-v1",key+".json");
+    assert(fs.lstatSync(file).isFile());
+    previous=JSON.parse(fs.readFileSync(file,"utf8"));
+    assert.equal(previous.key,key);
+    assert.equal(previous.source,"/api/community-public/projects");
+    const {Studio}=require(path.join(root,"scripts/lib/store.cjs"));
+    new Studio(home);
+    fs.mkdirSync(path.join(home,"pet-insights-v1"));
+    fs.copyFileSync(file,path.join(home,"pet-insights-v1",key+".json"),fs.constants.COPYFILE_EXCL);
+  }
   const child=fork(path.join(root,"scripts/studio.cjs"),["serve","--workspace",home,"--port","0"],
     {silent:true,windowsHide:true,execArgv:[]});
   let browser;
   try {
-    const [{url}]=await once(child,"message",{signal:AbortSignal.timeout(25000)});
+    const [{url}]=await Promise.race([
+      once(child,"message",{signal:AbortSignal.timeout(30000)}),
+      once(child,"exit").then(([code])=>{throw Error("Workbench exited before startup: "+code);})
+    ]);
     const version=(await (await fetch(url+"/api/health")).json()).version;
     browser=await chromium.launch({channel:"msedge",headless:true});
     const page=await browser.newPage({viewport:{width:1440,height:1030},reducedMotion:"reduce"});
@@ -87,6 +106,54 @@ async function verify() {
     await snap("class-public",1440,1030);
     info.previewImages=await page.locator(".pi-entry img").evaluateAll(images=>
       images.filter(i=>i.naturalWidth>0 && i.src.startsWith("https://")).length);
+    if(previous){
+      assert.equal(data.sample.from,previous.at);
+      const old=new Map(Object.entries(previous.history).filter(([,h])=>h.at(-1).at===previous.at)
+        .map(([id,h])=>[id.slice(5),h.at(-1).values]));
+      const pairs=rows.filter(r=>old.has(r.id));
+      assert.equal(data.sample.matched,pairs.length);
+      assert.equal(data.sample.entered,rows.length-pairs.length);
+      assert.equal(data.sample.missing,old.size-pairs.length);
+      for(const k of ["support","reservations"]){
+        const matches=pairs.filter(r=>r.values[k]!=null && old.get(r.id)[k]!=null);
+        const delta=matches.reduce((n,r)=>n+r.values[k]-old.get(r.id)[k],0);
+        assert.equal(data.sample.counters[k].net,matches.length?delta:null);
+        assert.equal(data.sample.counters[k].matched,matches.length);
+      }
+      const inc=pairs.filter(r=>r.change.delta.support>0);
+      const topGain=inc.sort((a,b)=>b.change.delta.support-a.change.delta.support)[0];
+      info.comparison=data.sample;
+      await page.selectOption("#pi-sort","net-support");
+      if(topGain){
+        assert.equal(await first.textContent(),topGain.name);
+        info.gain={name:topGain.name,prior:old.get(topGain.id).support,now:topGain.values.support};
+      }
+      if(data.sample.entered>0){
+        await button("新出现 "+data.sample.entered).click();
+        assert.equal(await page.locator(".pi-entry").count(),Math.min(data.sample.entered,8));
+        assert((await page.innerText("#pi-detail")).includes("不计入净变化"));
+        await snap("class-new",1440,1100);
+        await button("不限 "+rows.length).click();
+      }
+      await snap("class-changes",1440,1100);
+      await page.locator(".pi-observation summary").click();
+      await snap("class-readings",1440,1190);
+      await page.locator(".pi-observation summary").click();
+    } else {
+      assert.equal(data.sample.from,null);
+      assert.equal(await page.isVisible("#pi-movement"),false);
+    }
+    const byline=rows.find(r=>r.author)?.author;
+    if(byline){
+      const same=rows.filter(r=>r.author===byline);
+      await page.selectOption("#pi-authors select",byline);
+      assert.equal(await page.locator(".pi-entry").count(),Math.min(same.length,8));
+      assert((await page.innerText("#pi-authors")).includes("筛选结果 "+same.length+" 份"));
+      await page.selectOption("#pi-sort","time");
+      assert.equal(await first.textContent(),same[0].name);
+      await snap("class-byline",1440,1100);
+      await page.selectOption("#pi-authors select","");
+    }
     await snap("class-phone",390,844);
     await page.selectOption("#pi-sort","reservations");
     assert.equal(await first.textContent(),top("reservations"));

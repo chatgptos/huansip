@@ -169,7 +169,7 @@ test("Corrupt cache is preserved and a stale mapping cannot replace another run"
 const pub={...classBody,audience:"public"};
 const publicItem={id:cid,name:"同名",author_name:"public-author",has_public_version:true,
   visibility:"published",live:true,review_status:"pending",support_count:10,reservation_count:0,
-  growth_count:10,outfit_count:1,draft:{version_id:"secret-draft"},revision:5,review_note:"secret-note",
+  growth_count:10,outfit_count:1,updated_at:1798337000,draft:{version_id:"secret-draft"},revision:5,review_note:"secret-note",
   thumbnail:"https://img.bjcwyuan.com/class/api/pet-assets/"+"1".repeat(64)+".webp"};
 function response(items,page=1,pages=1,total=items.length) {
   return {status:200,json:async()=>({items,page,pages,total})};
@@ -195,6 +195,7 @@ test("Class public browser is independent of login, manual links, and private re
   assert.equal(a.rows[0].localId,null);
   assert.equal(a.rows[0].thumbnail,publicItem.thumbnail);
   assert.equal(a.rows[0].growth,10);
+  assert.equal(Date.parse(a.rows[0].updatedAt),1798337000000);
   assert.equal(a.rows[0].outfits,1);
   assert.equal(a.rows[1].thumbnail,null);
   assert.equal(a.rows[1].values.support,null);
@@ -316,7 +317,7 @@ test("The previous release is readable after restart, failures preserve it and s
     f.remote.support_count=i;
     last=await center.dispatch("collect",classBody);
     assert.equal(last.sample.counters.support.net,1);
-    assert.equal(last.readings.length,Math.min(i,20));
+    assert.equal(last.readings.length,Math.min(i+1,20));
   }
   assert.equal(last.rows[0].history.length,1);
   assert.doesNotMatch(f.data(),/private-account|hidden|not for storage/);

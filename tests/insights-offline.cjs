@@ -10,6 +10,7 @@ const readPublic=async (url,options)=>{
   assert.equal(options.credentials,"omit");
   const items=["公开名 · 山谷","公开名 · 旧版海星","隔离测试 · 草稿"].map((name,i)=>({
     id:[1,2,8][i].toString().repeat(32),name,has_public_version:true,
+    author_name:i===2?"测试作者甲":"测试作者",updated_at:1798337000-i,
     live:true,visibility:"published",support_count:8,reservation_count:0,
   }));
   return {status:200,json:async()=>({page:1,pages:1,total:items.length,items})};
