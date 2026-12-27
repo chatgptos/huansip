@@ -200,3 +200,28 @@ main:has(#skin-panel:not([hidden])) #notice:empty{display:none}
   .ward-transfer-strip.six{grid-template-columns:repeat(3,minmax(0,1fr))}
   .ward-transfer-strip.six img{height:62px}
 }
+
+.ward-wear{background:#eee9ff;color:#664392}
+.ward-adoption .ward-drawer select{max-width:65%;min-width:146px;margin:0}
+.ward-adopt-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ward-adopt-split>div{display:flex;position:relative;align-items:center;justify-content:center;text-align:center;border-radius:18px;overflow:hidden;height:clamp(156px,30vh,250px);background:linear-gradient(145deg,#fff4e8,#fffaf1)}
+.ward-adopt-split>div+div{background:linear-gradient(140deg,#f0e9ff,#e1faf6)}
+.ward-adopt-split img{object-fit:contain;width:100%;height:100%;padding:14px 7px 31px;filter:drop-shadow(0 6px 5px #68408516)}
+.ward-adopt-split span{position:absolute;bottom:7px;max-width:95%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#554476;font-weight:bold;font-size:12px;background:#ffffffcf;padding:2px 13px;border-radius:15px}
+.ward-adopt-result{margin:13px 0 8px;color:var(--mint);font-weight:600}
+.ward-adopt-result.hold{color:#935915}
+.ward-adopt-levels{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px}
+#skin-panel .ward-lv-choice{min-width:0;border-radius:11px;display:grid;gap:1px;line-height:1.6;padding:6px 0;font-size:12px}
+#skin-panel .ward-lv-choice small{font-size:11px;color:var(--mint)}
+#skin-panel .ward-lv-choice.wait small{color:#806e81}
+#skin-panel .ward-lv-choice[aria-pressed=true]{color:#60339e;background:#f2ebff;box-shadow:inset 0 0 0 1px #9f7bcc;border-color:#9f7bcc}
+.ward-adopt-close{display:block;margin:12px 0 0 auto}
+@media(max-width:700px){
+  .ward-adopt-levels{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .ward-adopt-split>div{height:172px}
+  .ward-adopt-split{gap:6px}
+  .ward-adopt-split img{padding:6px 3px 30px}
+  .ward-adopt-close{width:100%}
+}
+@media(max-width:500px){.ward-effects:has(.ward-wear){display:grid;grid-template-columns:1fr 1fr}}
+@media(min-width:1041px) and (max-width:1450px){.ward-effects .ward-wear,.ward-effects:has(.ward-wear) button{padding:7px 4px;font-size:13px}}

@@ -241,6 +241,11 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     }else actions.append(button("加分 +1",()=>burst("+1"),"ward-point"),
       button("升级预览",()=>{level=level===10?1:level+1;updatePicture("level");burst("Lv."+level);},"ward-level"));
     if(!isClass())actions.append(button("抽卡预览",reveal,"ward-reveal"));
+    if(!fishing()&&choice!=="base"&&variant()?.type!=="theme"){
+      const compareWear=button("领养换装",fittingPreview,"ward-wear");
+      compareWear.title="预演已领养伙伴在各等级的换装条件";
+      actions.append(compareWear);
+    }
     trial.append(actions);
     updatePicture();
     const v=variant(),r=version();
@@ -474,6 +479,82 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     info.append(more);
   }
 
+
+  function fittingPreview(){
+    stop();
+    const {spec}=data,{profiles,levelMap:atLevel}=spec.fitting;
+    const dialog=el("dialog",null,{class:"ward-dialog ward-adoption","aria-label":"领养换装预演"});
+    const header=el("header"),exit=button("×",()=>dialog.close());
+    exit.setAttribute("aria-label","关闭预演");
+    const title=node("div","");
+    title.append(node("h2","","领养换装预演"),node("p","",spec.label+" · "+pet.name+" / "+selectedName()));
+    header.append(title,exit);
+    const bar=node("div","ward-drawer");
+    const state=el("select",null,{"aria-label":"模拟换装条件"});
+    for(const row of profiles)state.append(option(row.id,row.name));
+    const caption=node("strong","ward-adopt-lv");
+    bar.append(caption,state);
+    const split=node("div","ward-adopt-split"),old=node("div",""),current=node("div","");
+    split.append(old,current);
+    const message=node("div","ward-adopt-result");
+    message.setAttribute("role","status");
+    const levels=node("div","ward-adopt-levels");
+    const hint=node("p","ward-hint","本机模拟同一只已领养伙伴。切换条件查看各级效果，不读取学生档案，不扣积分。");
+    const back=button("返回试穿",()=>dialog.close(),"secondary ward-adopt-close");
+    let index=level-1;
+    function place(panel,url,label,alt){
+      panel.replaceChildren(node("span","",label));
+      if(!url){panel.append(node("small","","缺少这一级原图"));return;}
+      const img=image(url,alt);
+      img.onerror=()=>{
+        if(!panel.contains(img))return;
+        img.replaceWith(node("small","","本机文件不可用"));
+        message.className="ward-adopt-result hold";
+        message.textContent="图片暂不可用，请核对本机素材。";
+      };
+      panel.append(img);
+    }
+    function available(profile,n){
+      const i=atLevel[n];
+      if(!profile.levels[n])return profile.reason;
+      if(!lookup(i,"base"))return "原装缺图";
+      if(!lookup(i))return "当前形态还未补齐";
+      return "";
+    }
+    function render(){
+      const scenario=profiles.find(row=>row.id===state.value);
+      const slot=atLevel[index],blocked=available(scenario,index);
+      const label=spec.slots[slot].label;
+      const equipped=atLevel.filter((_,i)=>!available(scenario,i)).length;
+      caption.textContent="Lv."+(index+1)+(isClass()?"":" · "+label);
+      place(old,lookup(slot,"base"),"原装",pet.name+" · 原装");
+      place(current,lookup(slot,blocked?"base":choice),blocked?"保持原装":selectedName(),blocked?"原装":selectedName());
+      message.className="ward-adopt-result"+(blocked?" hold":"");
+      message.textContent=(blocked?blocked+"，保持原装":"当前等级可换装")+" · "+equipped+"/10 级可穿";
+      [...levels.children].forEach((b,n)=>{
+        const why=available(scenario,n);
+        b.setAttribute("aria-pressed",String(index===n));
+        b.setAttribute("aria-label","查看 "+(n+1)+" 级 · "+(why||"可换装"));
+        b.title=why||"可换装";
+        b.classList.toggle("wait",!!why);
+        b.lastChild.textContent=why?"原装":"可穿";
+      });
+    }
+    state.onchange=render;
+    for(let n=0;n<10;n++){
+      const b=button("",()=>{index=n;render();},"ward-lv-choice");
+      b.append(node("strong","","Lv."+(n+1)),node("small",""));
+      levels.append(b);
+    }
+    dialog.append(header,bar,split,message,levels,hint);
+    if(!isClass()&&spec.levelMap.some((x,i)=>x!==atLevel[i]))
+      dialog.append(node("p","ward-hint","此处按学院换装规则每两级一形态，作品原有的自定义分级保留。"));
+    dialog.append(back);
+    dialog.onclose=()=>dialog.remove();
+    root.append(dialog);
+    render();
+    dialog.showModal();
+  }
   function transferStrip(items){
     const grid=node("div","ward-transfer-strip");
     for(const {label,src} of items){

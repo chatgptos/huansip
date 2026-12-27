@@ -71,6 +71,36 @@ async function main(){
       await dialog.waitFor({state:"hidden"});
       await view.locator(".ward-message").filter({hasText:edit?"已保存 R2":"已保存 R1"}).waitFor();
     };
+    async function adoption(classroom){
+      await click("领养换装");
+      const chooser=dialog.getByLabel("模拟换装条件"),caption=dialog.locator(".ward-adopt-result");
+      const imgs=dialog.locator(".ward-adopt-split img"),levels=dialog.locator(".ward-lv-choice");
+      assert.equal(await levels.count(),10);
+      assert.match(await caption.innerText(),/10\/10/);
+      const same=async()=>await imgs.first().getAttribute("src")===await imgs.last().getAttribute("src");
+      for(let i=0;i<10;i++){
+        await levels.nth(i).click();
+        const file=classroom?set("wizard")[i]:hs[Math.floor(i/2)];
+        assert.equal(await imgs.last().getAttribute("src"),"/skin-media/"+sha(fs.readFileSync(file))+".webp");
+      }
+      await capture(classroom?"class-adopt":"academy-adopt");
+      if(!classroom){
+        await chooser.selectOption("baby");
+        assert.match(await caption.innerText(),/2\/10/);
+        assert(await same());
+        await levels.nth(2).click();
+        assert(!await same());
+        await capture("academy-conditional");
+        await levels.nth(4).click();assert(await same());
+      }
+      for(const key of ["locked","closed",...(classroom?["unsupported"]:[])]){
+        await chooser.selectOption(key);
+        assert(await same());
+        assert.match(await caption.innerText(),/保持原装 · 0\/10/);
+      }
+      await click("返回试穿",dialog);
+      assert.equal(await page.inputValue(".ward-range"),"10");
+    }
     const exchange=async (tag,total,toSecond=false)=>{
       const downloaded=path.join(home,tag+".skin.zip");
       await click("导出皮肤包");
@@ -150,6 +180,8 @@ async function main(){
 
     await exchange("academy",5,true);
 
+    await adoption(false);
+
     await click("对照 Class 历史分级");
     await page.locator(".ward-form").nth(1).click();
     assert.equal(await page.inputValue(".ward-range"),"2");
@@ -208,6 +240,8 @@ async function main(){
     await capture("class-390");
 
     await exchange("class",10);
+
+    await adoption(true);
     await view.locator(".ward-pick").nth(1).click();
     assert.match(await page.getAttribute(".ward-stage img","src"),/^data:image/);
 
@@ -224,6 +258,8 @@ async function main(){
     await view.getByText("6 / 6",{exact:true}).waitFor();
     assert.equal(await page.locator(".ward-form").count(),6);
     assert.equal(await page.locator(".ward-reveal").count(),0);
+
+    assert.equal(await page.locator(".ward-wear").count(),0);
     await page.setViewportSize({width:1366,height:768});
     await page.evaluate(()=>scrollTo(0,0));
     await capture("class-fishing");
@@ -234,7 +270,7 @@ async function main(){
     assert.equal(before,sha(fs.readFileSync(source)));
     assert.deepEqual(store.read(copy.id),JSON.parse(JSON.stringify(copy)));
     assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
-    console.log("PASS",health.version,health.build.commit,"5/10/6 skin packages, secondary workspace import, card, historical adapter, fishing x6, local 2+3, reservation, R1/R2, default reload, 5 levels, 4 films, Class preview + 10 outfit images, 1366/1440/390, no external requests");
+    console.log("PASS",health.version,health.build.commit,"10 levels per adoption, 5/10/6 skin packages, secondary workspace import, card, historical adapter, fishing x6, local 2+3, reservation, R1/R2, default reload, 5 levels, 4 films, Class preview + 10 outfit images, 1366/1440/390, no external requests");
   }catch(e){
     if(page)console.error("UI",await page.locator("#notice,.ward-message,.ward-status,#source-info").allTextContents(),errors);
     throw e;

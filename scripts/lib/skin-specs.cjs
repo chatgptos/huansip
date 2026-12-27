@@ -28,6 +28,21 @@ const routes = {
   classroom: {label:"Class", slots:levels, levelMap:levels.map((_,i)=>i), videos:[],
     source:"十级套装 · 10 级", note:"常规投稿为 10 张基础图和 10 张学院装。其他主题仅供本机试穿。"},
 };
+// Read-only comparison for an already adopted, currently active pet. These are
+// explicit examples, not a user's inventory or a permission to equip anything.
+function fitting(target) {
+  const hs=target==="academy";
+  const profile=(id,name,reason,accept)=>({
+    id,name,reason,levels:defaultMap.map((slot,i)=>!!accept(slot,i)),
+  });
+  const rows=[profile("owned",hs?"全阶段已拥有":"已拥有","",()=>true)];
+  if(hs)rows.push(...stages.map((key,i)=>profile(key,"仅"+labels[key].replace("定稿","")+"已解锁",
+    "该形态尚未解锁",slot=>slot===i)));
+  rows.push(profile("locked",hs?"尚未解锁":"尚未获得",hs?"尚未解锁这套皮肤":"尚未获得这套装扮",()=>false));
+  rows.push(profile("closed",hs?"老师未开放":"装扮未启用",hs?"班级未开放换装":"当前装扮未启用",()=>false));
+  if(!hs)rows.push(profile("unsupported","尚未适配","装扮未适配这只宠物",()=>false));
+  return {profiles:rows,levelMap:hs?defaultMap:routes.classroom.levelMap};
+}
 function describe(project,type) {
   const target=project.target||"academy", r=routes[target];
   if(!["academy","classroom"].includes(target)) throw Error("暂不支持此平台");
@@ -36,7 +51,7 @@ function describe(project,type) {
   if(!isClass && starts!=null && !(Array.isArray(starts) && starts.length===5 && starts[0]===1 &&
     starts.every((v,i)=>Number.isInteger(v) && v<=10 && (!i || v>starts[i-1])))) throw Error("请核对原作的五形态等级");
   const levelMap=isClass||!starts ? r.levelMap : defaultMap.map((_,i)=>starts.findLastIndex(n=>n<=i+1));
-  return {target,version:1,label:r.label,source:r.source,note:r.note,levelMap,
+  return {target,version:1,label:r.label,source:r.source,note:r.note,levelMap,fitting:fitting(target),
     ...(isClass?{fishing:fishing()}:{historyMap:[0,1,1,2,2,3,3,3,4,4]}),
     slots:r.slots.map((key,i)=>({key,label:isClass?"Lv."+ (i+1):labels[key].replace("定稿",""),
       base:isClass?"base-"+(i+1):key,level:levelMap.indexOf(i)+1})),

@@ -1,5 +1,7 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+list 的 spec.fitting 仅提供已领养本宠、原装起点的本机情景，含 profiles、levelMap。学院常规槽位依照当前伙伴每两级一形态，班级开关与按阶段或整套解锁分开。Class 按目标支持、套装启用与已拥有条件判断。数据不能用作授权凭据。本地可选对照命令为 node tests/wardrobe-station.cjs 学院本地源目录 Class本地源目录 PHP程序路径。无网络与数据库依赖。
+
 ## 单套交接 · 本机 v1
 
 POST /api/skins/v1/pack 使用 projectId、id、revision 和主动确认 confirmLocal=true。只导出已齐全版本的署名、皮肤元数据、按等级和原装图摘要计算的标识、单套 PNG/WebP 原字节和 SHA-256。原图片可能带有嵌入信息，限本人设备，单独核对授权后才可对外分享。无原宠、视频、工作路径、来源备注、审核、密钥和账户。签名或站点审核不能用 SHA-256 代替。
