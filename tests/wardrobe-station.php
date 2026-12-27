@@ -48,4 +48,8 @@ foreach (range(1,10) as $level) {
             if($t->s->$key!==$prior->$key)throw new RuntimeException("Unexpected adoption change");
     }
 }
+// Compare the already reviewed source in memory, never apply or create a catalog.
+require_once $argv[1].'/app/BridgeAssets.php';
+$ref=json_decode(file_get_contents($argv[1].'/reference/chinchilla-fishing-catalog.json'),true,32,JSON_THROW_ON_ERROR);
+$out['fishing']=BridgeAssets::validate($ref)['items'][0]['fishing'];
 echo json_encode($out,JSON_THROW_ON_ERROR);

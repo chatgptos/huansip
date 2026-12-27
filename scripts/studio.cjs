@@ -256,7 +256,8 @@ async function serve() {
       const skin = /^\/api\/skins\/v1\/([a-z]+)$/.exec(route);
       if (req.method==="POST" && skin) {
         try {
-          const body=await readBody(req,["inspect","receive","save"].includes(skin[1])?42*1024*1024:4096);
+          const limit=skin[1]==="reference"?1100000:["inspect","receive","save"].includes(skin[1])?42*1024*1024:4096;
+          const body=await readBody(req,limit);
           return json(res,200,await skins.dispatch(skin[1],body));
         } catch (error) { error.skin=true; throw error; }
       }
@@ -385,7 +386,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1,skinFitting:1,skinAnchors:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",

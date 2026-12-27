@@ -1,7 +1,7 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),{execFile}=require("node:child_process");
 const {sha}=require("./media.cjs"), {python}=require("./runtime.cjs");
-const {fail}=require("./store.cjs"), {describe}=require("./skin-specs.cjs");
+const {fail}=require("./store.cjs"), {describe,points}=require("./skin-specs.cjs");
 const limit=31*1024*1024;
 const format="huansip-local-skin", scope="local-preview";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -43,10 +43,12 @@ function sourceKey(wardrobe,p) {
 
 const shape=(o,keys)=>o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).sort().join(",")===keys.split(" ").sort().join(",");
 function verifyManifest(m,p,original) {
-  if(!shape(m,"kind protocol scope target original id name author category type revision files")||
+  const extra=m?.type==="fishing"&&Object.hasOwn(m,"anchors")?" anchors":"";
+  if(!shape(m,"kind protocol scope target original id name author category type revision files"+extra)||
      m.protocol!==1||m.kind!==format||m.scope!==scope||typeof m.id!=="string"||!uuid.test(m.id)||
      !Number.isSafeInteger(m.revision)||m.revision<1||typeof m.type!=="string")
     fail("请选择原制造机导出的本机皮肤包",422);
+  if(extra)m.anchors=points(m.anchors);
   const spec=describe(p,m.type);
   if(m.target!==spec.target||original!==m.original)fail("平台、原装形态或成长分级不匹配，请选择对应的原作品",409);
   if(!spec.types.some(t=>t.id===m.type)||!spec.categories.includes(m.category)||
@@ -79,7 +81,7 @@ async function pack(wardrobe,input) {
     return {path:"images/"+key+path.extname(a.file),slot:key,sha256:a.sha256,bytes:a.bytes};
   });
   const manifest={kind:format,protocol:1,scope,original,target:v.target,id,revision,
-    name:v.name,author:v.author,type:v.type,category:v.category,files};
+    name:v.name,author:v.author,type:v.type,category:v.category,files,...(r.anchors?{anchors:r.anchors}:{})};
   verifyManifest(manifest,p,original);
   const result=await codec({action:"encode",manifest,pictures});
   return {version:1,filename:v.target+"-"+id+"-r"+revision+".skin.zip",...result};

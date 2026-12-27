@@ -58,6 +58,14 @@ function classroom(source,php){
       const file=path.join(base,"public/local/outfit-supplements/chinchilla/wizard",level+".webp");
       assert.equal(data.urls[level-1],"/api/pet-assets/"+sha(fs.readFileSync(file))+".webp");
     }
+    const catalog=JSON.parse(fs.readFileSync(path.join(base,"reference/chinchilla-fishing-catalog.json")));
+    const poses=Object.fromEntries(describe({target:"classroom"},"fishing").slots.map(({key})=>{
+      const pic=fs.readFileSync(path.join(base,"public/local/fishing-skin-previews",key+".webp"));
+      return [key,{bytes:pic.length,sha256:sha(pic)}];
+    }));
+    const points=require("../scripts/lib/skin-specs.cjs").reference(catalog,poses);
+    assert.deepEqual(points,{hip:data.fishing.hip,rodTips:data.fishing.rodTips});
+    console.log("Class: six local files matched and hip + six rod tips agree with BridgeAssets");
     console.log("Class: original changeStudentOutfit, 10 installed level paths / asset hashes, ownership and availability OK");
   }finally{
     if(path.dirname(dir)===os.tmpdir()&&path.basename(dir).startsWith("workshop-adopt-"))

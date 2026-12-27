@@ -310,6 +310,10 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     }else{
       const extra=node("div","ward-card");
       extra.append(node("h3","","钓鱼装扮"),node("p","",fishing()?mode.note:"逐张查看待机、蓄力、抛竿、等候、咬钩与收线。"));
+      if(fishing()&&!gaps.length){
+        if(r.anchors)extra.append(node("span","ward-ready","支点和六个竿尖已定位"));
+        if(v.versions.length===r.revision)extra.append(button(r.anchors?"调整定位":"标记支点和竿尖",()=>calibrate(v,r),"ward-calibrate"));
+      }
       extra.append(button("导入钓鱼六姿态",()=>editor(false,true),"ward-link"));
       info.append(extra);
     }
@@ -480,6 +484,124 @@ window.skinPanel=function({api,el,src,projects,openProject}){
   }
 
 
+
+  function calibrate(v,r){
+    stop();
+    let loaded=false,loading=false;
+    let marks=structuredClone(r.anchors||{hip:null,rodTips:{}});
+    let index=pose-1,hip=!marks.hip;
+    const slots=shape(v).slots;
+    const m=modal("钓鱼动作定位","保存定位",async()=>{
+      if(loading)throw Error("请等待清单核对完成");
+      const result=await call("calibrate",{id:v.id,revision:r.revision,anchors:marks});
+      pose=index+1;
+      return {...result,msg:result.reused?"定位未变，已保留原版本":"定位已保存至 R"+result.revision+" · 未复制图片"};
+    });
+    const {dialog,fields,status,form}=m;
+    const submit=form.querySelector('button[type="submit"]');
+    const head=node("div","ward-drawer"),progress=node("span","ward-incomplete");
+    head.append(node("strong","",v.name+" · R"+r.revision),progress);
+    const sheet=node("div","ward-anchors"),main=node("div",""),aside=node("div","ward-anchortools");
+    const drawing=node("div","ward-target"),photo=image(lookup(index),slots[index].label);
+    drawing.tabIndex=0;drawing.setAttribute("role","group");
+    drawing.setAttribute("aria-label","在图中选择位置，方向键可微调");
+    const pin=node("span","ward-dot hip"),tip=node("span","ward-dot tip");
+    pin.title="坐姿支点";tip.title="竿尖位置";
+    drawing.append(photo,pin,tip);
+    const location=node("p","ward-position");
+    main.append(drawing,location);
+    const points=node("div","ward-marker-mode");
+    const sit=button("坐姿支点",()=>{hip=true;paintPins();});
+    const rod=button("竿尖位置",()=>{hip=false;paintPins();});
+    points.append(sit,rod);
+    const prompt=node("p","","");
+    const frames=node("div","ward-pose-switch");
+    for(const [n,s] of slots.entries()){
+      const tab=button("",()=>{index=n;hip=!marks.hip;render();},"ward-pose");
+      tab.append(image(lookup(n),""),node("small","",s.label));
+      tab.setAttribute("aria-label",s.label);
+      frames.append(tab);
+    }
+    const pick=el("input",null,{type:"file",accept:".json",hidden:"","aria-label":"选取 Class 钓鱼清单"});
+    const read=button("读取已有定位",()=>pick.click(),"secondary ward-read-poses");
+    const note=node("p","ward-hint","已有 Class 的钓鱼清单？匹配六张原图后可直接带入位置。");
+    const undo=button("恢复本次修改前的位置",()=>{
+      marks=structuredClone(r.anchors||{hip:null,rodTips:{}});
+      hip=!marks.hip;loaded=false;status.textContent="";render();
+    },"ward-link");
+    aside.append(points,prompt,frames,read,pick,note,undo);
+    sheet.append(main,aside);
+    fields.append(head,sheet);
+    function total(){return Number(!!marks.hip)+Object.keys(marks.rodTips).length;}
+    function put(dot,point){
+      dot.hidden=!point;
+      if(point){dot.style.left=point.x*100+"%";dot.style.top=point.y*100+"%";}
+    }
+    function paintPins(){
+      put(pin,marks.hip);put(tip,marks.rodTips[slots[index].key]);
+      sit.setAttribute("aria-pressed",String(hip));rod.setAttribute("aria-pressed",String(!hip));
+      pin.classList.toggle("active",hip);tip.classList.toggle("active",!hip);
+      const here=hip?marks.hip:marks.rodTips[slots[index].key];
+      location.textContent=slots[index].label+" · "+(hip?"共用支点":"竿尖")+"  "+(here?here.x.toFixed(3)+" , "+here.y.toFixed(3):"待定位");
+      prompt.textContent=hip?"点选伙伴坐下的位置，六个动作共用。":"点选图中的竿尖，再选择下一个动作。";
+      const done=total();
+      progress.textContent=done+" / 7 已定位";
+      progress.className=done===7?"ward-ready":"ward-incomplete";
+      submit.disabled=loading||done!==7||working;
+      note.textContent=loaded?"六张原图均匹配，只带入位置。保存前仍可微调。":"可从已有 Class 钓鱼清单匹配六张原图，再带入位置。";
+      [...frames.children].forEach((tab,n)=>{
+        tab.setAttribute("aria-pressed",String(index===n));
+        tab.classList.toggle("marked",!!marks.rodTips[slots[n].key]);
+      });
+    }
+    function render(){
+      if(photo.getAttribute("src")!==lookup(index))photo.src=lookup(index);
+      photo.alt=slots[index].label;
+      paintPins();
+    }
+    function assign(x,y){
+      if(working||loading)return;
+      const snap=n=>Math.min(1,Math.max(0,Math.round(n*1000)/1000));
+      const position={x:snap(x),y:snap(y)};
+      if(hip)marks.hip=position;else marks.rodTips[slots[index].key]=position;
+      status.textContent="";
+      paintPins();
+    }
+    drawing.onclick=e=>{
+      if(!photo.complete||!photo.naturalWidth)return;
+      const box=drawing.getBoundingClientRect();
+      assign((e.clientX-box.left)/box.width,(e.clientY-box.top)/box.height);
+    };
+    drawing.onkeydown=e=>{
+      const pos=hip?marks.hip:marks.rodTips[slots[index].key];
+      if(!pos||!["ArrowUp","ArrowLeft","ArrowRight","ArrowDown"].includes(e.key))return;
+      e.preventDefault();
+      const by=e.shiftKey ? .01 : .001;
+      assign(pos.x+(e.key==="ArrowRight"?by:e.key==="ArrowLeft"?-by:0),
+        pos.y+(e.key==="ArrowDown"?by:e.key==="ArrowUp"?-by:0));
+    };
+    pick.onchange=async()=>{
+      const file=pick.files[0];pick.value="";
+      if(!file||loading)return;
+      loading=true;read.disabled=true;paintPins();
+      status.classList.remove("ward-error");status.textContent="正在核对六张图…";
+      try{
+        if(file.size>1048576||!file.size)throw Error("请选择不超过 1 MiB 的 Class 钓鱼清单");
+        const text=await file.text();
+        if(!dialog.open)return;
+        const catalog=JSON.parse(text);
+        const result=await call("reference",{id:v.id,revision:r.revision,catalog});
+        if(!dialog.open)return;
+        marks=result.anchors;hip=false;loaded=true;
+        status.textContent="";
+      }catch(e){
+        status.textContent=e instanceof SyntaxError?"清单格式无效，请选择原 JSON 文件":e.message;
+        status.classList.add("ward-error");
+      }finally{loading=false;read.disabled=false;paintPins();}
+    };
+    render();
+    dialog.showModal();
+  }
   function fittingPreview(){
     stop();
     const {spec}=data,{profiles,levelMap:atLevel}=spec.fitting;
@@ -625,7 +747,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
         const row=node("div","ward-drawer");
         row.append(node("h3","",item.name+" · 来源 R"+item.revision),node("span","ward-ready","原装匹配"));
         panel.append(row,node("p","",item.author+" · "+item.category+" · "+preview.length+" 张图已校验"),
-          transferStrip(preview),node("strong","",outcome),
+          transferStrip(preview),node("strong","",outcome+(item.anchors?" · 含七个定位点":"")),
           node("p","ward-hint","仅供本机试穿。不会修改原作、替换默认造型或向平台投稿。"));
         status.textContent="";
         save.textContent=existing?"查看已有版本":"存入本机衣橱";

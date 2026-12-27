@@ -16,7 +16,7 @@ const types = {
 const poses={idle:"待机",windup:"蓄力",cast:"抛竿",wait:"等候",bite:"咬钩",reel:"收线"};
 function fishing() {
   return {target:"classroom",label:"Class",version:1,mode:"fishing",source:"钓鱼 · 六姿态",
-    note:"本机预览六张动作原图。竿尖和坐标须由站点另行校对。",min:128,max:2048,maxBytes:2097152,
+    note:"六张动作图配一个坐姿支点、六个竿尖。换图后请重新校对。",min:128,max:2048,maxBytes:2097152,
     slots:Object.entries(poses).map(([key,label],i)=>({key,label,level:i+1})),
     levelMap:[0,1,2,3,4,5],videos:[],types:[{id:"fishing",name:"钓鱼伙伴"}],categories};
 }
@@ -61,4 +61,25 @@ function describe(project,type) {
     maxBytes:isClass?524288:6*1024*1024,
   };
 }
-module.exports={describe};
+// Same [0,1] coordinate system as Class. Return just data, never catalog URLs or permissions.
+function points(input) {
+  function one(p) {
+    if(!p||Object.keys(p).length!==2||![p.x,p.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
+      throw Error("请标出一个坐姿支点和每个动作的竿尖，坐标范围是 0 到 1");
+    return {x:p.x,y:p.y};
+  }
+  if(!input||Object.keys(input).length!==2||Object.keys(input.rodTips||{}).length!==6)
+    throw Error("请先完成坐姿支点和六个竿尖的定位");
+  return {hip:one(input.hip),rodTips:Object.fromEntries(Object.keys(poses).map(k=>[k,one(input.rodTips[k])]))};
+}
+function reference(catalog,assets) {
+  if(catalog?.schema!==1||!Array.isArray(catalog.items)||catalog.items.length>200)throw Error("请选择 Class 的钓鱼装扮清单");
+  const matches=catalog.items.filter(item=>item?.kind==="skin"&&Object.keys(poses).every(k=>{
+    const source=item.fishing?.poses?.[k];
+    return assets[k]&&source?.sha256===assets[k].sha256&&source.bytes===assets[k].bytes;
+  }));
+  if(matches.length!==1)throw Error("没有唯一匹配的六张动作图，请核对版本或手动标记");
+  const {hip,rodTips}=matches[0].fishing;
+  return points({hip,rodTips});
+}
+module.exports={describe,points,reference};

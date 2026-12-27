@@ -2,7 +2,7 @@
 const fs=require("node:fs"), path=require("node:path"), crypto=require("node:crypto");
 const {execFile}=require("node:child_process"), {python}=require("./runtime.cjs");
 const {fail}=require("./store.cjs"), {sha}=require("./media.cjs");
-const {describe}=require("./skin-specs.cjs");
+const {describe,points,reference}=require("./skin-specs.cjs");
 const uid=()=>crypto.randomUUID(), now=()=>new Date().toISOString();
 const required=(v,n,label)=>{
   if(typeof v!=="string" || !v.trim() || v.trim().length>n || /[\u0000-\u001f]/.test(v))
@@ -120,7 +120,8 @@ class Wardrobe {
       if(p.assets.some(a=>a.sha256===digest))fail(slot.label+" 与原作品已有素材相同，请使用新造型");
       return {slot,bytes,digest,name:digest+"."+row.format};
     });
-    const batchKey=fingerprint([projectId,type,revision,note,prepared.map(r=>[r.slot.key,r.digest]).sort()]);
+    const anchors=transfer?.manifest.anchors;
+    const batchKey=fingerprint([projectId,type,revision,note,prepared.map(r=>[r.slot.key,r.digest]).sort(),...(anchors?[anchors]:[])]);
     this.checking=true;
     let tmp;
     try {
@@ -149,7 +150,8 @@ class Wardrobe {
             fail("皮肤身份与已有档案冲突，未修改本机版本",409);
           if(new Set(checked.rows.map(a=>a.pixels)).size!==prepared.length)
             fail("不同阶段不能重复使用同一幅画面",409);
-          const old=v?.versions.find(r=>prepared.every(row=>r.assets[row.slot.key]?.sha256===row.digest));
+          const old=v?.versions.find(r=>prepared.every(row=>r.assets[row.slot.key]?.sha256===row.digest)&&
+            JSON.stringify(r.anchors)===JSON.stringify(anchors));
           const current=v?.versions.length||0;
           if(inspect)return {revision:current,existing:old?.revision||null};
           if(old)return {version:1,id:v.id,revision:old.revision,reused:true,missing:[]};
@@ -192,7 +194,9 @@ class Wardrobe {
         });
         const rowsNow=Object.values(assets);
         if(new Set(rowsNow.map(r=>r.pixels)).size!==rowsNow.length)fail("不同阶段不能重复使用同一幅画面",409);
-        const unchanged=prev&&prepared.every(r=>prev.assets[r.slot.key]?.sha256===r.digest)&&prev.note===note;
+        const sameImages=prev&&prepared.every(r=>prev.assets[r.slot.key]?.sha256===r.digest);
+        const keepPoints=transfer?anchors:(sameImages?prev.anchors:undefined);
+        const unchanged=sameImages&&prev.note===note&&JSON.stringify(prev.anchors)===JSON.stringify(keepPoints);
         folder(this.media);
         for(const [i,r] of prepared.entries()){
           const dest=path.join(this.media,r.name);
@@ -202,7 +206,7 @@ class Wardrobe {
           }else fs.renameSync(files[i],dest);
         }
         if(!unchanged){
-          v.versions.push({revision:revision+1,at:now(),note,rights:"local-preview",batchKey,assets,
+          v.versions.push({revision:revision+1,at:now(),note,rights:"local-preview",batchKey,assets,...(keepPoints?{anchors:keepPoints}:{}),
             ...(transfer?{imported:{digest:transfer.digest,revision:transfer.manifest.revision}}:{})});
           this.write(doc);
         }
@@ -221,6 +225,24 @@ class Wardrobe {
     return this.store.lock(()=>{
       const p=this.source(projectId),doc=this.read();
       const v=doc.variants.find(s=>s.projectId===projectId&&s.id===id);
+      if(action==="calibrate"||action==="reference"){
+        const row=snapshot(v,revision);
+        if(p.target!=="classroom"||v.type!=="fishing"||hasMissing(v,row))
+          fail("请先选中一套完整的 Class 钓鱼六姿态",409);
+        for(const key of v.slots)this.file(row.assets[key].file,doc);
+        let anchors;
+        try{anchors=action==="reference"?reference(input.catalog,row.assets):points(input.anchors);}
+        catch(err){fail(err.message,422);}
+        if(action==="reference")return {version:1,anchors};
+        const batchKey=fingerprint([id,"anchors",revision,anchors]);
+        if(last(v).batchKey===batchKey)return {version:1,id,revision:last(v).revision,reused:true};
+        if(row!==last(v))fail("其他窗口已保存，请刷新后重新定位",409);
+        if(JSON.stringify(row.anchors)===JSON.stringify(anchors))return {version:1,id,revision,reused:true};
+        const next={revision:revision+1,at:now(),note:row.note,rights:"local-preview",batchKey,assets:row.assets,anchors};
+        v.versions.push(next);
+        this.write(doc);
+        return {version:1,id,revision:next.revision,reused:false};
+      }
       if(action==="wear"){
         const chosen=id===null?null:snapshot(v,revision);
         if(v?.type==="fishing")fail("钓鱼动作不能设为成长默认试穿",409);
@@ -281,7 +303,7 @@ class Wardrobe {
     if(["pack","inspect","receive"].includes(action))
       return require("./skin-transfer.cjs").transfer(this,action,input);
     if(action==="save")return this.save(input);
-    if(["wear","reserve","claim","cancel","finish"].includes(action))return this.update(action,input);
+    if(["wear","reserve","claim","cancel","finish","reference","calibrate"].includes(action))return this.update(action,input);
     fail("未开放此项皮肤操作",404);
   }
 }

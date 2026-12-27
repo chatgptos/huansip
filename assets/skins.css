@@ -225,3 +225,34 @@ main:has(#skin-panel:not([hidden])) #notice:empty{display:none}
 }
 @media(max-width:500px){.ward-effects:has(.ward-wear){display:grid;grid-template-columns:1fr 1fr}}
 @media(min-width:1041px) and (max-width:1450px){.ward-effects .ward-wear,.ward-effects:has(.ward-wear) button{padding:7px 4px;font-size:13px}}
+
+.ward-anchors{display:grid;grid-template-columns:minmax(0,1.24fr) minmax(0,1fr);gap:20px;align-items:start}
+.ward-target{cursor:crosshair;background:linear-gradient(150deg,#eee7fe,#e3fbf8);position:relative;width:100%;aspect-ratio:1;border-radius:18px;user-select:none}
+.ward-target:focus-visible{outline:3px solid #b799df}
+.ward-target img{width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
+.ward-dot{position:absolute;border-radius:50%;width:14px;height:14px;border:2px solid white;transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 2px 7px #30244b66}
+.ward-dot.hip{background:#158875;color:#158875}
+.ward-dot.tip{background:#d55646;color:#dd604d}
+.ward-dot.active{outline:2px solid currentColor;outline-offset:3px}
+#skin-panel .ward-position{text-align:center;margin-top:6px;font-variant-numeric:tabular-nums}
+.ward-marker-mode,.ward-pose-switch{display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.ward-marker-mode button,.ward-read-poses{font-size:13px;min-height:44px;padding:6px}
+.ward-marker-mode button:first-child{color:#147666}
+.ward-marker-mode button:nth-child(2){color:#b84031}
+.ward-marker-mode [aria-pressed=true],.ward-pose[aria-pressed=true]{background:#f5efff;box-shadow:inset 0 0 0 1px #9f7bcc;border-color:#9f7bcc}
+.ward-pose-switch{grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0}
+.ward-pose{padding:3px;display:grid;gap:2px;position:relative}
+.ward-pose img{width:100%;height:38px;object-fit:contain}
+.ward-pose.marked:after{content:"✓";position:absolute;top:2px;right:4px;font-size:11px;font-weight:700;color:#18795c}
+.ward-read-poses,.ward-calibrate{width:100%}
+.ward-calibrate{margin:10px 0 0}
+.ward-card p+.ward-ready{margin-top:9px}
+#skin-panel .ward-anchortools p{margin-top:6px;line-height:1.6}
+@media(max-width:700px){
+  .ward-anchors{grid-template-columns:minmax(0,1fr);gap:8px}
+  .ward-target{max-width:240px;margin:auto}
+  .ward-pose-switch{grid-template-columns:repeat(6,minmax(0,1fr));gap:3px}
+  .ward-pose img{height:30px}
+  .ward-pose small{white-space:nowrap}
+  .ward-anchortools .ward-link{min-height:38px}
+}

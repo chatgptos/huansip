@@ -1,5 +1,7 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+reference 和 calibrate 沿用同源 POST /api/skins/v1 与项目、皮肤、修订号。reference 输入 Class schema 1 的本地 catalog，最多 1 MiB 和 200 条，按六个位置逐项核对字节数与摘要，仅返回唯一匹配的 hip 与 rodTips，不访问 URL。calibrate 提交 anchors，坐标为 0–1 有限数。仅完整 Class 钓鱼皮肤可保存。新位置新建版本，位置未变或同请求重试返回已有版本。换图需重新标记。六图 ZIP 可选带七个坐标，绝不携带价格与通过状态。测试对照脚本使用 PHP 8.2。
+
 list 的 spec.fitting 仅提供已领养本宠、原装起点的本机情景，含 profiles、levelMap。学院常规槽位依照当前伙伴每两级一形态，班级开关与按阶段或整套解锁分开。Class 按目标支持、套装启用与已拥有条件判断。数据不能用作授权凭据。本地可选对照命令为 node tests/wardrobe-station.cjs 学院本地源目录 Class本地源目录 PHP程序路径。无网络与数据库依赖。
 
 ## 单套交接 · 本机 v1
