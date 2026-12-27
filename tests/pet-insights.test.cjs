@@ -320,6 +320,11 @@ test("The previous release is readable after restart, failures preserve it and s
     assert.equal(last.readings.length,Math.min(i+1,20));
   }
   assert.equal(last.rows[0].history.length,1);
+  assert.equal(last.comparisons.length,19);
+  assert.equal(last.rows[0].trace.length,19);
+  assert.equal(last.comparisons.at(-1).counters.support.net,19);
+  assert.equal(last.rows[0].trace.at(-1).values.support,3);
+  assert.equal(JSON.parse(f.data()).intraday.length,19);
   assert.doesNotMatch(f.data(),/private-account|hidden|not for storage/);
 });
 
@@ -341,6 +346,8 @@ test("Academy and Class retain distinct scope, and a changed account has no prec
   f.session.identify=async options=>({...await account(options),owner:"other-scope"});
   const different=await f.center.dispatch("collect",classBody);
   assert.equal(different.sample.from,null);
+  assert.deepEqual(different.comparisons,[]);
+  assert.deepEqual(different.rows[0].trace,[]);
   assert.equal(different.readings.length,1);
   assert.equal(different.rows[0].change,null);
 });
@@ -406,4 +413,54 @@ test("A failed login or denied list is not reported as a successful read or a pl
   f.session.identify=async()=>{throw Object.assign(Error("private-details"),{status:403});};
   await assert.rejects(f.center.dispatch("collect",classBody),e=>e.status===403 && /Class/.test(e.message) && !e.message.includes("private-details"));
   assert.equal((await f.center.dispatch("progress",classBody)).current,false);
+});
+
+test("Complete comparisons survive a restart across the UTC day, including disappearance and unknown counts",async t=>{
+  const f=setup(t);
+  let items=[publicItem,{...publicItem,id:"a".repeat(32),support_count:null}];
+  f.sources.classPublic=new ClassPublicInsights(f.drafts,async()=>response(items));
+  const first=await f.center.dispatch("collect",pub);
+  f.step(62000);
+  items=[{...publicItem,id:"b".repeat(32),support_count:1234}];
+  const next=await f.center.dispatch("collect",pub);
+  f.step(86400000);
+  const load=()=>new PetInsights(f.store,f.drafts,f.sources,f.center.clock).dispatch("collect",pub);
+  items=[{...publicItem,support_count:7},{...publicItem,id:"a".repeat(32),support_count:42}];
+  const third=await load();
+  assert.deepEqual(third.comparisons.map(p=>p.from),[next.at,first.at]);
+  assert.equal(third.sample.counters.support.net,null);
+  assert.equal(third.comparisons[1].counters.support.net,-3);
+  assert.equal(third.comparisons[1].counters.support.matched,1);
+  assert.equal(third.rows[0].trace[0].entered,true);
+  assert.equal(third.rows[0].trace[1].values.support,10);
+  assert.equal(third.rows[1].trace[1].values.support,null);
+  assert.equal(third.rows[1].trace[1].delta.support,null);
+  assert(!JSON.stringify(third).includes("b".repeat(32)));
+  f.step(65000);
+  items[0].support_count=12;
+  const fourth=await load();
+  assert.deepEqual(fourth.rows[0].trace.map(p=>p.delta.support),[5,null,2]);
+  assert.equal(fourth.rows[0].history.length,2);
+  assert.equal(fourth.comparisons.at(-1).counters.support.net,2);
+  assert.equal(fourth.readings.at(-1).counters.support.net,5);
+});
+test("Older aggregate-only readings are kept in the log, never converted into made-up points",async t=>{
+  const f=setup(t);
+  const first=await f.center.dispatch("collect",classBody);
+  f.step();
+  const next=await f.center.dispatch("collect",classBody);
+  const file=path.join(f.dir,fs.readdirSync(f.dir)[0]);
+  const index=JSON.parse(fs.readFileSync(file,"utf8"));
+  delete index.intraday;
+  fs.writeFileSync(file,JSON.stringify(index));
+  f.step();
+  const current=await f.center.dispatch("collect",classBody);
+  assert.equal(current.readings[0].at,first.at);
+  assert.deepEqual(current.comparisons.map(c=>c.from),[next.at]);
+  assert.equal(current.rows[0].trace.length,1);
+  f.step(91*86400000);
+  const expired=await f.center.dispatch("collect",classBody);
+  assert.deepEqual(expired.comparisons,[]);
+  assert.equal(expired.sample.from,null);
+  assert.equal(expired.readings.length,1);
 });

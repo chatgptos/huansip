@@ -54,53 +54,87 @@ function daily(history, row, time) {
   if(row.revision!=null) point.revision=row.revision;
   return [...prior.slice(-89),point];
 }
-// A previous value must come from the immediately preceding complete read.
-// Older history for a temporarily missing work is not a valid comparison.
-function observation(index,platform,rows,time) {
-  const labels=metricLabels(platform);
-  const fields=Object.keys(labels);
-  const previous=new Map();
-  if(index.at) for(const [key,history] of Object.entries(index.history)){
-    const point=history.at(-1);
-    if(point?.at===index.at) previous.set(key,point);
-  }
-  const recent=index.readings??[];
-  if(!Array.isArray(recent) || (recent.length && recent.at(-1).at===index.at &&
-    recent.at(-1).count!==previous.size)) reject("上次统计不完整，保留原文件",409);
-  const comparable=index.at && time>index.at;
-  // rc.2 has a complete last read but no summary log. Recover only the known
-  // timestamp and count, never invent an earlier total or a change.
-  if(comparable && recent.at(-1)?.at!==index.at)
-    recent.push({at:index.at,count:previous.size,from:null});
+// Compare two complete reads from one scope. A missing counter is not zero.
+// A missing work is never assigned a previous value from another timestamp.
+function compare(rows, fields, time, from, previous) {
   const counters=Object.fromEntries(fields.map(k=>[k,{matched:0,net:null,increased:0,decreased:0}]));
-  const sample={at:time,count:rows.length,from:comparable?index.at:null};
+  const sample={at:time,count:rows.length,from};
   const byId=new Map();
-  if(comparable){
-    let matched=0;
-    for(const row of rows){
-      const last=previous.get("work:"+row.id);
-      if(last) matched++;
-      const delta={};
-      for(const field of fields){
-        const current=row.values[field], prior=last?.values?.[field];
-        const valid=x=>Number.isSafeInteger(x) && x>=0;
-        if(!valid(prior)||!valid(current)){delta[field]=null;continue;}
-        const change=current-prior, stat=counters[field];
-        delta[field]=change;
-        stat.matched++;
-        stat.net=(stat.net??0)+change;
-        if(!Number.isSafeInteger(stat.net)) reject("平台计数超出有效范围",422);
-        if(change>0) stat.increased++;
-        if(change<0) stat.decreased++;
+  let matched=0;
+  for(const row of rows) {
+    const last=previous.get("work:"+row.id);
+    if(last) matched++;
+    const delta={};
+    for(const field of fields) {
+      const current=row.values[field], prior=last?.[field];
+      if(!Number.isSafeInteger(prior) || prior<0 || !Number.isSafeInteger(current) || current<0) {
+        delta[field]=null;
+        continue;
       }
-      byId.set(row.id,{entered:!last,delta});
+      const diff=current-prior, stat=counters[field];
+      delta[field]=diff;
+      stat.matched++;
+      stat.net=(stat.net??0)+diff;
+      if(!Number.isSafeInteger(stat.net)) reject("平台计数超出有效范围",422);
+      if(diff>0) stat.increased++;
+      if(diff<0) stat.decreased++;
     }
-    Object.assign(sample,{matched,entered:rows.length-matched,missing:previous.size-matched,counters});
+    byId.set(row.id,{entered:!last,delta});
   }
-  // No private names, raw responses, author IDs, images, or withdrawn IDs in the summary.
-  index.readings=[...recent.filter(s=>s.at<time && Date.parse(s.at)>=Date.parse(time)-90*86400000)
-    .slice(-19),sample];
-  return {labels,sample,byId};
+  Object.assign(sample,{matched,entered:rows.length-matched,missing:previous.size-matched,counters});
+  return {sample,byId};
+}
+function observation(index,platform,rows,time) {
+  const labels=metricLabels(platform), fields=Object.keys(labels);
+  const recent=index.readings??[];
+  if(!Array.isArray(recent) || recent.length>20 || !Array.isArray(index.intraday??[]) ||
+     (index.intraday?.length||0)>19 || recent.some((s,i)=>!Number.isSafeInteger(s?.count) || s.count<0 ||
+       !Number.isFinite(Date.parse(s.at)) || s.at>index.at || (i>0 && recent[i-1].at>=s.at)))
+    reject("上次统计不完整，保留原文件",409);
+  // rc.2 has a complete last read but no summary. Older summaries alone do
+  // not contain per-work values, so can never act as comparison anchors.
+  if(index.at && recent.at(-1)?.at!==index.at) {
+    const count=Object.values(index.history).filter(points=>points.at(-1)?.at===index.at).length;
+    recent.push({at:index.at,count,from:null});
+  }
+  const prior=recent.filter(s=>s.at<time && Date.parse(s.at)>=Date.parse(time)-90*86400000).slice(-19);
+  const frames=new Map(prior.map(s=>[s.at,new Map()]));
+  const project=values=>Object.fromEntries(fields.map(k=>
+    [k,Number.isSafeInteger(values?.[k]) && values[k]>=0?values[k]:null]));
+  for(const point of index.intraday||[]) {
+    if(!point?.counts || typeof point.counts!=="object" || Array.isArray(point.counts))
+      reject("采样无法核对，保留原文件",409);
+    const frame=frames.get(point.at);
+    if(!frame || point.at===index.at) continue;
+    for(const [id,values] of Object.entries(point.counts))
+      if(id.startsWith("work:")) frame.set(id,project(values));
+  }
+  for(const [id,history] of Object.entries(index.history)) {
+    for(const p of history) if(frames.has(p.at)) frames.get(p.at).set(id,project(p.values));
+  }
+  const comparisons=[], traces=rows.map(()=>[]);
+  const intraday=[];
+  let byId, next=time;
+  // Only persist counts that daily() would otherwise replace. Keep at most
+  // 19 previous reads. Never return IDs of works no longer in the catalog.
+  for(const point of [...prior].reverse()) {
+    const frame=frames.get(point.at);
+    if(frame.size!==point.count) {
+      if(point.at===index.at) reject("上次统计不完整，保留原文件",409);
+      continue;
+    }
+    if(point.at.slice(0,10)===next.slice(0,10))
+      intraday.push({at:point.at,counts:Object.fromEntries(frame)});
+    next=point.at;
+    const result=compare(rows,fields,time,point.at,frame);
+    comparisons.push(result.sample);
+    byId??=result.byId;
+    rows.forEach((row,i)=>traces[i].push({...result.byId.get(row.id),values:frame.get("work:"+row.id)??null}));
+  }
+  const sample=byId?comparisons[0]:{at:time,count:rows.length,from:null};
+  index.readings=[...prior,sample];
+  index.intraday=intraday;
+  return {labels,sample,byId,comparisons,traces};
 }
 function materialize(store,platform,data,now) {
   const {scope,rows,...info}=data;
@@ -112,15 +146,15 @@ function materialize(store,platform,data,now) {
   const result=store.lock(()=>{
     const file=fileFor(store,key), index=readIndex(file,key);
     if(index.at && time<index.at) reject("请核对本机时间，已保留较新的数据",409);
-    const {labels,sample,byId}=observation(index,platform,rows,time);
-    const entries=rows.map(row=>{
+    const {labels,sample,byId,comparisons,traces}=observation(index,platform,rows,time);
+    const entries=rows.map((row,i)=>{
       const k="work:"+row.id;
       const points=daily(index.history[k]||[],row,time);
       index.history[k]=points;
       const match=autoLink(profiles,row,platform);
       const manual=Object.hasOwn(index.links,k);
       const localId=manual ? index.links[k] : match;
-      return {...row,history:points,change:byId.get(row.id)??null,localId:profiles.some(p=>p.id===localId)?localId:null,
+      return {...row,history:points,trace:traces[i],change:byId?.get(row.id)??null,localId:profiles.some(p=>p.id===localId)?localId:null,
         link:manual ? (localId?"manual":"separate") : (match?"edition":null)};
     });
     // Keep historical observations for withdrawn works for the same 90-day window.
@@ -133,7 +167,7 @@ function materialize(store,platform,data,now) {
     index.at=time;
     if(data.contributor) index.contribution=daily(index.contribution||[],data.contributor,time);
     writeIndex(file,index);
-    return {version:1,platform,run,at:time,rows:entries,metrics:labels,sample,
+    return {version:1,platform,run,at:time,rows:entries,metrics:labels,sample,comparisons,
       readings:index.readings,...info};
   });
   return {result,key};

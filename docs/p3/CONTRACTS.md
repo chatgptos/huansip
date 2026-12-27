@@ -1,5 +1,7 @@
 # S2 · P3-07 数据中心 v1
 
+**区间对照。** v1 兼容原 `sample` 和 `change`。新增 `comparisons` 按起点倒序，`rows[].trace` 同序给出每份当前作品的起点值及净变化。每个起点都与本次完整结果按 ID 对照，不累加中间变化。跨次未见的作品不推断删除。仍只有汇总的旧记录保留在采集记录，不作为起点。原日末快照不变，`intraday` 仅补记同一个 UTC 日内会被覆盖的分项数值。每个来源保留 90 天内最近 20 次完整读数（含本次），日末历史独立保留。私有读取和公开榜继续隔离，未返回的数值不补零。
+
 仅在原工作台的回环地址，用原 CSRF 和同源验证，POST /api/insights/v1/{open,collect,progress,link,clear}。只接受平台枚举 classroom / academy，无用户指定请求目标。open 打开相应官方登录窗口。collect 由本机用户发起，不轮询平台，progress 查本机状态。响应 version=1、platform、run、at、source、rows，贡献统计和反馈分别保留来源。link 限本次结果中的 workId、run 及已有本机 projectId，null 取消关联。clear 移除本次查看资格，学院关闭独立会话，Class 发布窗口由原发布中心管理。失败返回 PET_DATA_状态码 和 request_id，不回显站点响应或凭据。
 
 **S2 登录读取。** `progress` 在私有视图返回 `connection`（closed、waiting、detected、verified、expired）。`ready` 仅兼容原窗口状态。传入上次的 `run` 时，`current` 表示该次结果是否仍有效。窗口关闭、登录切换、退出或查看期满后，原关联失效。仅把官方主页面登录请求成功用作提示，读取受保护接口成功后才显示已验证。不会把页面响应体、账号、凭据写入窗口状态。打开窗口不算读数。点击「登录并读取」后等待最多两分钟，只查本机进度。收到登录提示后尝试一次，手动读取、停止等待、切换平台或离开页面都取消剩余等待。失败后由用户重试。

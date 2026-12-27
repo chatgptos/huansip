@@ -181,6 +181,10 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       const result=await request(kind,body,target);
       if(ticket!==session || !visible) return;
       if(kind==="collect"){
+        if(readingPublic && previous?.anchor>0) {
+          const keep=result.comparisons.findIndex(item=>item.from===previous.sample.from);
+          if(keep>0) applyAnchor(result,keep);
+        }
         snapshots[target]=result;
         if(!readingPublic) loginPhase="verified";
         if(active===target && previous?.run!==result.run) {
@@ -271,6 +275,27 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   function changeText(value) {
     return el("span",signed(value),{class:"pi-delta "+(value>0?"pi-gain":value<0?"pi-loss":"")});
   }
+  function applyAnchor(s,index) {
+    s.anchor=index;
+    s.sample=s.comparisons[index];
+    s.rows.forEach(row=>{row.change=row.trace[index];});
+  }
+  function anchorControl(s) {
+    const label=el("label","对照起点",{class:"pi-anchor"});
+    const menu=el("select",null,{"aria-label":"对照起点"});
+    s.comparisons.forEach(({from},index)=>{
+      menu.append(el("option",(index===0?"上次 · ":"")+timing(from),{value:from}));
+    });
+    menu.value=s.sample.from;
+    menu.onchange=()=>{
+      applyAnchor(s,menu.selectedIndex);
+      movement="all";page=0;
+      source();readings();list();
+      $("source").querySelector(".pi-anchor select")?.focus({preventScroll:true});
+    };
+    label.append(menu);
+    return label;
+  }
   function readings() {
     const s=current();
     if(!s?.sample) return;
@@ -283,7 +308,8 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     }
     const keys=Object.keys(metricNames());
     const changes=div("pi-summary-line");
-    changes.append(el("strong","较 "+timing(stats.from)),el("span","新出现 "+count(stats.entered)),
+    changes.append(s.comparisons.length>1?anchorControl(s):el("strong","较 "+timing(stats.from)),
+      el("span","新出现 "+count(stats.entered)),
       el("span","本次未见 "+count(stats.missing)));
     for(const key of keys) {
       const stat=stats.counters[key], item=el("span",metricNames()[key]+"净变化 ");
@@ -303,11 +329,11 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       history.append(line);
     }
     const detail=details("采集记录 · "+s.readings.length,
-      note("上次和本次都可见的作品有 "+count(stats.matched)+" 份。只比较同一作品两次都有的读数，新出现不等于新上架，未见不等于删除。"),
+      note("对照起点和本次都可见的作品有 "+count(stats.matched)+" 份。只比较同一作品两次都有的读数，新出现不等于新上架，未见不等于删除。"),
       ...keys.map(k=>{
         const c=stats.counters[k];
         return note(metricNames()[k]+"可比 "+count(c.matched)+" 份，增加 "+count(c.increased)+" 份，减少 "+count(c.decreased)+" 份。");
-      }),history);
+      }),note("以下每行与当时的上次读取相比。仅保留完整作品读数的时间点可以选为对照起点。"),history);
     block.append(changes,detail);
     $("source").append(block);
   }
@@ -405,29 +431,48 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     indicator.value=key;
     const range=el("select",null,{"aria-label":"趋势时间范围"});
     for(const n of [7,30,90]) range.append(el("option","近 "+n+" 天",{value:String(n)}));
-    range.value=String(days);
+    const series=current().comparisons.map((point,i)=>({at:point.from,values:row.trace[i].values}))
+      .filter(point=>point.values).reverse();
+    series.push({at:current().at,values:row.values});
+    if(series.length>1) range.prepend(el("option","逐次读数",{value:"reads"}));
+    range.value=series.length>1 && (row.history.length<2 || current().anchor>0)?"reads":String(days);
     function draw() {
-      days=Number(range.value);
+      const perRead=range.value==="reads";
+      if(!perRead) days=Number(range.value);
       const metric=indicator.value;
       // The selected window ends on this feed's last read date, in UTC.
       const start=Date.parse(current().at.slice(0,10))-(days-1)*86400000;
-      const history=row.history.filter(pt=>Date.parse(pt.at)>=start && Number.isFinite(pt.values[metric]));
+      const history=(perRead?series:row.history).filter(pt=>(perRead || Date.parse(pt.at)>=start) &&
+        Number.isFinite(pt.values[metric]));
       body.replaceChildren();
       if(history.length<2) {
-        body.append(note("至少需要两个不同日期的有效读数。"));
+        body.append(note(perRead?"至少需要两次有效读数。":"至少需要两个不同日期的有效读数。"));
         return;
       }
       const values=history.map(pt=>pt.values[metric]);
       const max=Math.max(...values,1);
-      const bars=div("pi-bars");
+      const bars=div(perRead?"pi-bars samples":"pi-bars");
       for(const point of history) {
         const bar=div("pi-column"),v=point.values[metric];
         bar.style.height=Math.max(1,Math.round(100*v/max))+"%";
-        bar.title=point.at.slice(0,10)+" · "+count(v);
+        bar.title=(perRead?timing(point.at):point.at.slice(0,10))+" · "+count(v);
+        if(perRead && point.at===current().sample.from) bar.classList.add("anchor");
         bars.append(bar);
       }
       const delta=values.at(-1)-values[0];
-      body.append(bars,note(history[0].at.slice(0,10)+" 至 "+history.at(-1).at.slice(0,10)+
+      if(perRead) {
+        const points=div("pi-times");
+        for(const p of [...history].reverse()) {
+          const line=div("pi-time");
+          const tag=p.at===current().at?"本次":p.at===current().sample.from?"起点":"";
+          line.append(el("time",timing(p.at),{datetime:p.at}),el("span",tag),el("strong",count(p.values[metric])));
+          points.append(line);
+        }
+        const scale=div("pi-scale");
+        scale.append(el("span",timing(history[0].at)),el("span",timing(history.at(-1).at)));
+        body.append(bars,scale,details("查看 "+history.length+" 次有效读数",points,
+          note("本机时间。仅列出指标有值的时点。")));
+      } else body.append(bars,note(history[0].at.slice(0,10)+" 至 "+history.at(-1).at.slice(0,10)+
         " UTC · "+history.length+" 次采样 · 净变化 "+(delta>0?"+":"")+countAbs(delta)));
     }
     indicator.onchange=range.onchange=draw;
@@ -472,12 +517,12 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       if(row.change && !row.change.entered){
         Object.values(row.change.delta).forEach((v,i)=>{
           const caption=changeText(v);
-          if(v!=null) caption.prepend("较上次 ");
+          if(v!=null) caption.prepend(s.anchor>0?"较起点 ":"较上次 ");
           cards.children[i].append(caption);
         });
       }
       dest.append(cards);
-      if(row.change?.entered) dest.append(note("上次读数中未见这份作品，已有反馈不计入净变化。"));
+      if(row.change?.entered) dest.append(note((s.anchor>0?"对照起点":"上次读数")+"中未见这份作品，已有反馈不计入净变化。"));
       dest.append(trend(row,key));
       if(isPublic()) {
         dest.append(pairs([["来源",names[platform]],["作品 ID",row.id],["平台更新",when(row.updatedAt)],

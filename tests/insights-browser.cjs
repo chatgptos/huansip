@@ -148,6 +148,19 @@ async function test() {
         assert.equal(await p.getByRole("button",{name:"有增长 0",exact:true}).isDisabled(),true);
         assert.match(await p.innerText("#pi-detail"),/较上次 0/);
       }
+      await p.locator(".pi-entry").filter({hasText:"海星伙伴"}).click();
+      const anchor=p.getByLabel("对照起点",{exact:true});
+      const lastBefore=await anchor.locator("option").count();
+      assert.equal(lastBefore,width===1366?3:4);
+      await anchor.selectOption({index:lastBefore-1});
+      assert.match(await p.innerText("#pi-detail"),/较起点 −5/);
+      assert.equal(await p.getByLabel("趋势时间范围",{exact:true}).inputValue(),"reads");
+      await p.locator(".pi-range-body summary").click();
+      assert.equal(await p.locator(".pi-times .pi-time").count(),lastBefore+1);
+      assert.match(await p.locator(".pi-times .pi-time").last().innerText(),/起点/);
+      await screen("compare-start");
+      await anchor.selectOption({index:0});
+      assert.equal(reads(),1);
       const log=p.locator(".pi-observation summary");
       await log.click();
       assert.equal(await p.locator(".pi-log>div").count(),width===1366?5:6);

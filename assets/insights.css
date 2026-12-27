@@ -100,6 +100,17 @@ main:has(#insight-panel:not([hidden])) #notice:empty{display:none}
 .pi-bars{height:65px;display:flex;gap:2px;align-items:end;border-bottom:1px solid #cbb7e8;margin:12px 0}
 .pi-column{flex:1;background:#b49bd9;border-radius:5px 5px 0 0;max-width:40px}
 .pi-column:last-child{background:#62af9b}
+
+.pi-anchor{display:flex;align-items:center;gap:9px;color:#57466e;font-weight:600;flex-wrap:wrap}
+.pi-anchor select{width:auto;max-width:100%;font-size:13px;padding:7px 10px;min-height:44px;background:#faf8ff}
+.pi-bars.samples{justify-content:space-between;margin-bottom:4px;background:linear-gradient(#f7f4fc 1px,transparent 1px) 0 0/100% 50%}
+.pi-bars.samples .pi-column{max-width:34px}
+.pi-column.anchor{background:#8056c0}
+.pi-times{max-height:188px;overflow:auto}
+.pi-scale,.pi-time{display:flex;align-items:center;justify-content:space-between;gap:6px;font-variant-numeric:tabular-nums}
+.pi-scale{font-size:11px;color:var(--quiet);margin-bottom:10px}
+.pi-time{font-size:13px;padding:7px;border-bottom:1px solid var(--line)}
+.pi-time span{font-size:12px;color:#69449a}
 @media(max-width:1150px){
  #pi-grid{gap:12px}
  .pi-entry{gap:8px;padding:8px}
