@@ -256,3 +256,24 @@ main:has(#skin-panel:not([hidden])) #notice:empty{display:none}
   .ward-pose small{white-space:nowrap}
   .ward-anchortools .ward-link{min-height:38px}
 }
+
+.ward-post-grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin:12px 0 18px}
+.ward-post-grid figure{margin:0;background:#f6f3fb;padding:4px;border-radius:10px;text-align:center}
+.ward-post-grid img{width:100%;aspect-ratio:1;object-fit:contain}
+.ward-post-grid figcaption{color:#665285;font-size:11px}
+.ward-post-fields,.ward-post-target,.ward-post-detail{display:grid;gap:10px;min-width:0}
+.ward-post-user{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:5px;color:#634495}
+.ward-post-fields :is(select,textarea,progress){width:100%;min-width:0;font:inherit;accent-color:#7853b8}
+.ward-post-fields textarea{resize:vertical}
+.ward-post-detail p{overflow-wrap:anywhere;margin:0;line-height:1.55}
+.ward-post-receipt{font-size:12px;color:#6a607a}
+.ward-post-reason{color:#8d4121}
+#skin-panel .ward-post-consent{display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:1.6}
+#skin-panel .ward-post-consent input{width:18px;height:18px;flex:none;margin:2px 0;accent-color:#7853b8}
+.wardrobe-post footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.wardrobe-post a{font-size:13px;color:#64429c}
+@media(max-width:620px){.ward-post-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.wardrobe-post footer button{font-size:13px;padding:9px}}
+
+.ward-post-receipt summary{cursor:pointer}
+.ward-post-receipt p{font-family:monospace;margin:5px 0}
+.ward-post-detail progress{height:12px}

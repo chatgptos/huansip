@@ -285,6 +285,12 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     if(v&&r.revision===v.versions.length) buttons.append(button(gaps.length?"补齐皮肤":"另存新版",()=>editor(true)));
     if(!v)buttons.append(button("导入新造型",()=>editor(false),"primary"));
     if(v&&!gaps.length)buttons.append(button("导出皮肤包",()=>downloadSkin(v,r),"ward-export"));
+
+    if(isClass()&&v&&!gaps.length&&["astronaut","baby","bee","suit","wizard"].includes(v.type)){
+      if(v.versions.some(x=>x.revision<=r.revision&&x.imported))
+        detail.append(node("p","","交接包仅供本机试穿。请在原创电脑提交装扮。"));
+      else buttons.append(button("Class 装扮投稿",()=>classOutfit(v,r),"primary"));
+    }
     detail.append(buttons);
     if(v&&r.revision!==v.versions.length)detail.append(node("p","","当前为旧版，选择最新版本可继续补图。"));
     info.append(detail);
@@ -687,6 +693,147 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     if(items.length===6)grid.classList.add("six");
     return grid;
   }
+  function classOutfit(v,r){
+    const args={id:v.id,revision:r.revision},stamp=serial;
+    const dialog=el("dialog",null,{class:"ward-dialog wardrobe-post","aria-label":"Class 装扮投稿"});
+    const close=button("关闭",()=>dialog.close());
+    const panel=node("div","ward-post-fields"),status=node("p","ward-status"),actions=node("footer","");
+    const head=node("header","");
+    status.setAttribute("role","status");
+    const label=data.spec.types.find(t=>t.id===v.type).name;
+    head.append(node("h2","","Class 装扮投稿"),close);
+    const pictures=node("div","ward-post-grid");
+    for(const [i,key] of v.slots.entries()){
+      const unit=node("figure","");
+      unit.append(image(skinUrl(r.assets[key]),"第 "+(i+1)+" 级"),node("figcaption","","Lv."+(i+1)));
+      pictures.append(unit);
+    }
+    dialog.append(head,node("strong","",v.pet+"  ·  "+label+"  /  本机 v"+r.revision),pictures,panel,status,actions);
+    root.append(dialog);dialog.showModal();
+    let busy=false,page=1,selected=null;
+    dialog.oncancel=e=>{if(busy)e.preventDefault();};
+    dialog.onclose=()=>dialog.remove();
+    function note(message,bad=false){
+      status.textContent=message;status.classList.toggle("ward-error",bad);
+    }
+    function command(title,fn,kind="secondary"){
+      return button(title,async()=>{
+        if(busy||stamp!==serial)return;
+        busy=close.disabled=true;
+        const inputs=[...dialog.querySelectorAll("button,input,textarea,select")].filter(e=>!e.disabled);
+        inputs.forEach(e=>e.disabled=true);
+        try{await fn();}
+        catch(e){note(e.message,true);}
+        finally{busy=close.disabled=false;inputs.forEach(e=>e.disabled=false);}
+      },kind);
+    }
+    const reload=()=>command("刷新状态",()=>load(page));
+    const login=()=>command("打开 Class 登录",async()=>{
+      await api("/api/classroom/login",{});
+      note("在 Class 窗口登录后，回到这里点「连接账号」。");
+    });
+    const connect=()=>command("连接账号",()=>load(1,true),"primary");
+    async function load(n,attach=false){
+      note("正在读取本人的 Class 作品…");
+      try{
+        if(attach)await api("/api/classroom/connect",{});
+        const result=await call("outfitlist",{...args,page:n});
+        if(!dialog.open||stamp!==serial)return;
+        page=result.page;
+        const owner=node("div","ward-post-user");
+        owner.append(node("b","","Class · "+result.account),node("span","","第 "+page+" / "+result.pages+" 页"));
+        const choose=el("select",null,{"aria-label":"本人已上架作品"});
+        const group=node("div","ward-post-target");
+        panel.replaceChildren(owner,group);
+        actions.replaceChildren(reload());
+        note("");
+        const pages=node("div","ward-buttons");
+        if(page>1)pages.append(command("上一页",()=>load(page-1)));
+        if(page<result.pages)pages.append(command("下一页",()=>load(page+1)));
+        if(pages.childElementCount)panel.append(pages);
+        if(!result.items.length){
+          group.append(node("p","","本页没有名为「"+result.name+"」的已上架作品。请核对 Class 账号、本机原作名称或翻页。"));
+          return;
+        }
+        choose.append(option("","请选择要补充的原作"));
+        for(const item of result.items)choose.append(option(item.project,item.name+" · "+item.project.slice(-8)));
+        group.append(choose);
+        const target=node("div","ward-post-detail");group.append(target);
+        function show(item){
+          selected=item?.project;
+          target.replaceChildren();actions.replaceChildren(reload());note("");
+          if(!item)return;
+          const body={...args,project:item.project,seal:item.seal};
+          const states={new:"可新增装扮",draft:"私人草稿",pending:"等待管理员审核",delivery:"审核通过 · 等待目录交付",
+            published:"已进入 Class 目录",rejected:"已退回",blocked:"暂不可投稿"};
+          const meter=el("progress",null,{max:"10",value:String(item.count)});
+          const receipt=node("details","ward-post-receipt");
+          receipt.append(node("summary","",item.submission?"查看投稿回执":"查看原作编号"),
+            node("p","","原作 "+item.project));
+          if(item.submission)receipt.append(node("p","","投稿 "+item.submission));
+          const progress=node("b","",states[item.state]+"  ·  "+item.count+" / 10");
+          target.append(receipt,progress,meter);
+          if(item.reason)target.append(node("p","ward-post-reason",item.reason));
+          if(item.state==="published")target.append(node("p","","老师可以到 Class 皮肤库认领，再到已领养伙伴的衣柜中换上。"));
+          if(item.state==="pending")target.append(node("p","","管理员可在 Class「作品审核台」逐级对照原图。审核期间原来的伙伴和装扮照常使用。"));
+          function consent(text){
+            const c=el("input",null,{type:"checkbox"}),wrap=node("label","ward-post-consent");
+            wrap.append(c,node("span","",text));target.append(wrap);
+            c.onchange=()=>{if(status.classList.contains("ward-error"))note("");};
+            return c;
+          }
+          const writable=item.state==="new"||item.state==="draft"&&item.count<10;
+          if(writable){
+            const source=el("textarea",null,{"aria-label":"素材来源",placeholder:"请填写实际创作方式、工具或授权来源（5 至 500 字）",maxlength:500,rows:2});
+            source.value=item.source;
+            source.readOnly=item.state!=="new";
+            target.append(source);
+            const rights=consent("我已核对原作和十级图片，有权将本套装扮上传到该作品的私人草稿。");
+            actions.append(command(item.state==="new"?"仅保存私人草稿":"续传剩余图片",async()=>{
+              if(!rights.checked||source.value.trim().length<5)return note("请填写来源并勾选本人授权。",true);
+              note("正在逐张保存，完成后请单独确认送审。");
+              const timer=setInterval(async()=>{
+                try{
+                  const x=await call("outfitprogress",body);
+                  if(x.count!=null){meter.value=x.count;progress.textContent="正在保存 · "+x.count+" / 10";}
+                }catch{}
+              },550);
+              try{
+                show(await call("outfitdraft",{...body,authorized:true,source:source.value.trim()}));
+                note("十张图均已在 Class 草稿中核对。原装扮仍可使用。");
+              }catch(e){note(e.message+"。请点「刷新状态」核对已保存的等级后继续。",true);}
+              finally{clearInterval(timer);}
+            },"primary"));
+          }else if(item.state==="draft"){
+            target.append(node("p","","本次来源 · "+item.source));
+            const adult=consent("我已年满 18 周岁。");
+            const accept=consent("我有权投稿并同意向平台和用户授予非独占的无偿教学使用许可，本人保留原权利。");
+            const terms=el("a","阅读 Class 共创条款",{href:"https://class.bjcwyuan.com/api/developer-hub#terms",target:"_blank",rel:"noopener noreferrer"});
+            target.append(terms);
+            actions.append(command("确认送审",async()=>{
+              if(!adult.checked||!accept.checked)return note("请本人确认年龄及教学许可。",true);
+              note("正在送审并回读投稿编号…");
+              show(await call("outfitsubmit",{...body,adult:true,licence:true}));
+            },"primary"));
+          }
+          if(["draft","rejected"].includes(item.state)){
+            actions.prepend(command("撤回草稿",async()=>{
+              if(!confirm("撤回本套装扮草稿？保留原作、已发布装扮和本机文件。"))return;
+              show(await call("outfitdiscard",{...body,discard:true}));
+            },"ward-link"));
+          }
+        }
+        choose.onchange=()=>show(result.items.find(it=>it.project===choose.value));
+        choose.value=result.items.some(it=>it.project===selected)?selected:result.items.length===1?result.items[0].project:"";
+        choose.onchange();
+      }catch(e){
+        panel.replaceChildren();
+        actions.replaceChildren(login(),connect());note(e.message,true);
+      }
+    }
+    load(1);
+  }
+
   function downloadSkin(v,r) {
     stop();
     const m=modal("导出皮肤包","下载 ZIP",async()=>{

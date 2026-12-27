@@ -65,3 +65,50 @@ test("a closed window or lost permission never starts a draft", async () => {
   await assert.rejects(service.author(),/登录/);
   assert.equal(service.owner,null);
 });
+
+test("outfit protocol is explicit and bound to this authenticated creator",async()=>{
+  const {api,replies}=session(),id="c".repeat(32);
+  const user={id:7,username:"owner",license:{workspace_id:id}};
+  const self={can_create:true,outfit_protocol:1,license_version:"community-gift-v1",
+    pet_publisher:{workspace_id:id,revision:3,code:null}};
+  for(const row of [{...self,outfit_protocol:0},{...self,license_version:"other"},
+    {...self,pet_publisher:{...self.pet_publisher,code:"PUBLISHER_PAUSED"}},
+    {...self,pet_publisher:{workspace_id:"b".repeat(32)}}]){
+    replies.push([200,{user}],[200,row]);
+    assert.equal((await api.identify({outfits:true})).outfits,undefined);
+  }
+  replies.push([200,{user}],[200,self],[200,{user}],[200,self]);
+  assert.equal((await api.identify()).outfits,undefined);
+  assert.deepEqual((await api.identify({outfits:true})).outfits,{publisher_id:id,publisher_revision:3});
+});
+
+test("a supplement cannot replace a prior look or inherit another edition's receipt",()=>{
+  const {ClassOutfits}=require("../scripts/lib/class-outfit.cjs");
+  const adapter=new ClassOutfits(null,null);
+  const l={name:"local",key:"suit",digest:"a".repeat(64),hashes:["b".repeat(64)]};
+  const levels=Object.fromEntries(Array.from({length:10},(_,i)=>[i+1,String(i).repeat(64)]));
+  const a={owner:"owner",outfits:{publisher_revision:3}},old="b".repeat(32);
+  const p={id:"c".repeat(32),revision:4,name:"local",visibility:"published",live:true,
+    review_status:"published",submission_id:"d".repeat(32),draft:{version_id:"e".repeat(32),outfits:{suit:levels}}};
+  assert.equal(adapter.view(l,p,a).state,"blocked");
+  p.draft.outfit_editions={suit:{digests:l.hashes,submission_id:old}};
+  const result=adapter.view(l,p,a);
+  assert.equal(result.submission,old);
+  assert.equal(result.state,"published");
+  assert.equal(adapter.view(l,{...p,live:false},a).state,"delivery");
+  assert.notEqual(result.seal,adapter.view(l,p,{...a,owner:"another"}).seal);
+  assert.notEqual(result.seal,adapter.view(l,p,{...a,outfits:{publisher_revision:4}}).seal);
+  assert.throws(()=>adapter.view(l,{...p,name:"renamed"},a),/原作品/);
+});
+
+test("Class skin publication refuses local transfer previews and limited sets before contacting Class",async()=>{
+  const {ClassOutfits}=require("../scripts/lib/class-outfit.cjs");
+  const v={id:"skin",target:"classroom",type:"wizard",versions:[{revision:1,imported:{digest:"local"}}]};
+  const adapter=new ClassOutfits({list:()=>({variants:[v]})},null);
+  const b={id:v.id,revision:1};
+  await assert.rejects(adapter.list(b),/交接包/);
+  for(const type of ["academy","mid_autumn","fishing"]){
+    v.type=type;
+    await assert.rejects(adapter.list(b),/请选择/);
+  }
+});

@@ -60,7 +60,7 @@ class ClassSession {
     return data;
   }
 
-  async identify({ contribution = false } = {}) {
+  async identify({ contribution = false, outfits = false } = {}) {
     const { user } = await this.request("/auth/me");
     const account = user?.login_username || user?.username;
     if (!account || user.id == null) throw Error("无法确认 Class 登录身份");
@@ -74,6 +74,9 @@ class ClassSession {
       : null;
     return { owner: sha(JSON.stringify([origin, user.license?.workspace_id, user.id, account])),
       account, canCreate: self.can_create === true, projects: used, quota,
+      ...(outfits && self.outfit_protocol === 1 && self.pet_publisher && !self.pet_publisher.code &&
+        self.license_version === "community-gift-v1" && self.pet_publisher.workspace_id === user.license?.workspace_id ?
+        {outfits:{publisher_id:self.pet_publisher.workspace_id,publisher_revision:self.pet_publisher.revision}} : {}),
       ...(contribution ? { contribution: self.contribution } : {}) };
   }
   create(fields) { return this.request(projects, "POST", fields); }

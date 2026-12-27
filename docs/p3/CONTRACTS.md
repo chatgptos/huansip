@@ -1,5 +1,11 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+## S3 · Class 附加装扮 v1
+
+复用当前 Class 登录窗口和 ClassDrafts.lock、runDraft 及原作素材回执。仅本人已授权主账号且 self 返回 outfit_protocol=1、许可 community-gift-v1 和匹配工作区，才允许操作。原装必须已交付，选定同名原作的真实 ID、原版本和修订，限定五个可追加主题。只认本机原稿，交接包不获得发布权。默认不向平台写数据。
+
+本机 POST /api/skins/v1/ 下 outfitlist 只读，outfitdraft 仅私稿，outfitprogress 只读内存，outfitsubmit 独立成年与许可确认，outfitdiscard 仅本人确认撤回可编辑草稿。需要原同源防护、当前账号、作品、装扮与版次；回读的 seal 绑定授权版本与素材清单，不能替代站点鉴权。账号和原稿变化必须重新核对。原作不匹配或目标站关闭时禁止降级为整宠。客户端只存摘要和进度，不保存凭据。站点 /outfit 固定十图，/assets 每级回读，/submit 和 /review 沿用既有权限。审核中、交付中与目录生效各自显示。目录生效不代表公网分发通过。
+
 reference 和 calibrate 沿用同源 POST /api/skins/v1 与项目、皮肤、修订号。reference 输入 Class schema 1 的本地 catalog，最多 1 MiB 和 200 条，按六个位置逐项核对字节数与摘要，仅返回唯一匹配的 hip 与 rodTips，不访问 URL。calibrate 提交 anchors，坐标为 0–1 有限数。仅完整 Class 钓鱼皮肤可保存。新位置新建版本，位置未变或同请求重试返回已有版本。换图需重新标记。六图 ZIP 可选带七个坐标，绝不携带价格与通过状态。测试对照脚本使用 PHP 8.2。
 
 list 的 spec.fitting 仅提供已领养本宠、原装起点的本机情景，含 profiles、levelMap。学院常规槽位依照当前伙伴每两级一形态，班级开关与按阶段或整套解锁分开。Class 按目标支持、套装启用与已拥有条件判断。数据不能用作授权凭据。本地可选对照命令为 node tests/wardrobe-station.cjs 学院本地源目录 Class本地源目录 PHP程序路径。无网络与数据库依赖。

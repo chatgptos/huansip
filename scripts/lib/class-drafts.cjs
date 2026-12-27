@@ -107,8 +107,8 @@ class ClassDrafts {
     this.grants.clear();
   }
 
-  async identity() {
-    try { return await this.api.identify(); }
+  async identity(options) {
+    try { return await this.api.identify(options); }
     catch (error) { if (error.status === 401) this.forget(); throw error; }
   }
 
@@ -127,10 +127,10 @@ class ClassDrafts {
     return (await this.authorInfo(write)).owner;
   }
 
-  async authorInfo(write = true) {
+  async authorInfo(write = true, options) {
     const expected = this.owner;
     if (!expected) throw Object.assign(Error("请先在工作台连接 Class 账号"), {status:401});
-    const account = await this.identity();
+    const account = await this.identity(options);
     if (account.owner !== expected || this.owner !== expected) {
       this.forget();
       throw Error("登录身份已改变，请重新连接并核对账号");
