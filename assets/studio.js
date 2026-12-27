@@ -131,7 +131,17 @@
   function art(p) {
     return current(p, "image", p.target === 'classroom' ? 'base-10' : 'adult') || p.assets.find((a) => a.kind === "image");
   }
-  const drafts = window.classDraftPanel({ api, el, message, projects: () => state.projects, openProject });
+  const skins = window.skinPanel({api, el, src, projects:()=>state.projects, openProject});
+  const openSkins = (p, pack=false) => {
+    skins.select(p, pack);
+    selected=null;
+    filter="skins";
+    tab="flow";
+    location.hash="view=skins";
+    render();
+    scrollTo(0,0);
+  };
+  const drafts = window.classDraftPanel({ api, el, message, projects: () => state.projects, openProject, openSkins });
   const insights = window.petInsightsPanel({ api, el, badge, art, src, projects: () => state.projects, openProject });
   function render() {
     const p = project();
@@ -147,12 +157,15 @@
     }
     const publishing = !p && filter === "drafts";
 
+    const fitting = !p && filter === "skins";
+    $("#skin-panel").hidden=!fitting;
+    if(!fitting)skins.hide();
     const showingData = !p && filter === "insights";
     $("#insight-panel").hidden = !showingData;
     if (!showingData) insights.hide();
     $("#draft-panel").hidden = !publishing;
-    $(".worker-area").hidden = publishing || showingData;
-    $("#overview").hidden = !!p || filter === "accounts" || publishing || showingData;
+    $(".worker-area").hidden = publishing || showingData || fitting;
+    $("#overview").hidden = !!p || filter === "accounts" || publishing || showingData || fitting;
     $("#detail").hidden = !p;
     $("#provider-panel").hidden = filter !== "accounts";
     $("#breadcrumb").textContent =
@@ -168,10 +181,14 @@
       ["all-projects", "all"],
       ["published-projects", "published"],
       ["draft-center", "drafts"],
-      ["insights", "insights"],
+      ["insights", "insights"], ["skins", "skins"],
       ["accounts", "accounts"],
     ])
       $("#" + id).classList.toggle("selected", filter === key);
+    if(fitting) {
+      $("#breadcrumb").textContent="制作工作区 / 皮肤中心";
+      return run(skins.show);
+    }
     if (showingData) {
       $("#breadcrumb").textContent = "制作工作区 / 数据中心";
       return insights.show();
@@ -283,6 +300,7 @@
       b.setAttribute("aria-selected", String(tab === key));
       tabs.append(b);
     }
+    tabs.append(button("试穿皮肤",()=>openSkins(p)));
     const panel = $("#panel");
     panel.replaceChildren();
     if (tab === "assets") return assets(p, panel);
@@ -401,7 +419,8 @@
                   : "warning",
             ),
           );
-          if (a.warnings.length) info.append(el("p", a.warnings[0], { class: "warning-text" }));
+          if (!Array.isArray(a.warnings)) info.append(el("p", "旧稿缺少质检记录，请核对原图", { class: "warning-text" }));
+          else if (a.warnings.length) info.append(el("p", a.warnings[0], { class: "warning-text" }));
         }
         const actions = el("div", null, { class: "card-actions" });
         if (a) actions.append(button("原尺寸 / 审核", () => viewAsset(p, a)));
@@ -601,8 +620,9 @@
           a.sha256.slice(0, 16),
       ),
       el("p", a.source),
-      el("p", a.warnings.join("；") || "已通过尺寸与格式检查，还需人工核对画质。", {
-        class: a.warnings.length ? "warning-text" : "",
+      el("p", !Array.isArray(a.warnings) ? "旧稿缺少质检记录，请核对原图。" :
+        a.warnings.join("；") || "已通过尺寸与格式检查，还需人工核对画质。", {
+        class: !Array.isArray(a.warnings) || a.warnings.length ? "warning-text" : "",
       }),
     );
     const versions = $("#asset-versions");
@@ -754,7 +774,7 @@
     ["all-projects", "all"],
     ["published-projects", "published"],
     ["draft-center", "drafts"],
-    ["insights", "insights"],
+    ["insights", "insights"], ["skins", "skins"],
     ["accounts", "accounts"],
   ])
     $("#" + id).onclick = () => {
@@ -767,7 +787,7 @@
     const hash = new URLSearchParams(location.hash.slice(1)),
       id = hash.get("project"),
       nextTab = hash.get("tab") || "flow",
-      view = ["all", "published", "accounts", "drafts", "insights"].includes(hash.get("view")) ? hash.get("view") : "all";
+      view = ["all", "published", "accounts", "drafts", "insights", "skins"].includes(hash.get("view")) ? hash.get("view") : "all";
     if (selected === id && tab === nextTab && filter === view) return;
     selected = id;
     tab = nextTab;

@@ -20,6 +20,7 @@ ENTRY = "启动生产台.cmd"
 ALLOWED = {
     "LICENSE", "README.md", "SKILL.md", ENTRY, "S1-Class.cmd", "package.json", "package-lock.json",
     "docs/p3/CONTRACTS.md",
+    "assets/skins.js", "assets/skins.css",
     "assets/studio.js", "assets/studio.css", "assets/studio.html", "assets/drafts.js",
     "assets/drafts.css", "assets/logo.svg", "assets/insights.js", "assets/insights.css",
     "integrations/deepseek-harness/README.md", "integrations/deepseek-harness/bridge.cjs",

@@ -386,6 +386,8 @@ async function serve() {
         "/": "studio.html",
         "/studio.js": "studio.js",
         "/drafts.js": "drafts.js",
+        "/skins.js": "skins.js",
+        "/skins.css": "skins.css",
         "/insights.js": "insights.js",
         "/insights.css": "insights.css",
         "/drafts.css": "drafts.css",

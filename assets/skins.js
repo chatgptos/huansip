@@ -1,0 +1,497 @@
+"use strict";
+window.skinPanel=function({api,el,src,projects,openProject}){
+  const root=document.querySelector("#skin-panel"), $=selector=>root.querySelector(selector);
+  const node=(tag,cls,text)=>el(tag,text,{class:cls});
+  const image=(url,alt)=>el("img",null,{src:url,alt,draggable:"false"});
+  const option=(value,label)=>el("option",label,{value});
+  const button=(title,work,style="secondary")=>{
+    const b=node("button",style,title);
+    b.type="button";
+    b.onclick=async()=>{try{await work();}catch(e){feedback(e.message,true);}};
+    return b;
+  };
+  const box=html=>{const n=el("div");n.innerHTML=html;return n;};
+  const call=(action,data={})=>api("/api/skins/v1/"+action,{...data,projectId:pid});
+  const revision=(v,r)=>v?.versions.find(x=>x.revision===r)||v?.versions.at(-1);
+  const variant=()=>data?.variants.find(v=>v.id===choice);
+  const version=()=>revision(variant(),rev);
+  const skinUrl=a=>"/skin-media/"+a.file;
+  const isClass=()=>data.spec.target==="classroom";
+  let pid,pack,data,choice,rev,level=10,serial=0,base=false,dark=false,film,working=false;
+  let pet,active=false;
+  function select(p,external=false){
+    if(external){
+      pack={id:"pack:"+p.digest,name:p.fields.name,target:"classroom",external:true,
+        assets:p.rows.map(r=>({slot:r.slot,url:"data:image/"+r.format+";base64,"+r.base64}))};
+      p=pack;
+    }
+    pid=p.id;
+    choice=rev=undefined;
+    level=10;
+  }
+  function stop(){
+    if(film){film.pause();film.removeAttribute("src");film.load();film=null;}
+  }
+  function hide(){
+    if(!active)return;
+    active=false;
+    serial++;
+    stop();
+    root.querySelector("dialog[open]")?.close();
+  }
+  function feedback(text,bad=false){
+    const out=$(".ward-message");
+    if(out){out.textContent=text;out.classList.toggle("ward-error",bad);}
+  }
+  function art(key){
+    const list=pet.assets.filter(a=>a.slot===key);
+    const a=list.find(a=>pet.published?.assetIds?.includes(a.id))||list.at(-1);
+    return a&&(a.url||src(pet,a));
+  }
+  function lookup(index,kind=choice,r=version()){
+    const slot=data.spec.slots[index];
+    if(kind==="base")return art(slot.base);
+    if(kind==="included")return art(slot.key);
+    return r?.assets[slot.key]&&skinUrl(r.assets[slot.key]);
+  }
+  function selectedName(){
+    return choice==="base"?"原装":choice==="included"?"学院装":variant().name;
+  }
+  function missing(){
+    return data.spec.slots.filter((s,i)=>!lookup(i));
+  }
+  function choose(id,r){
+    choice=id;
+    rev=r;
+    base=false;
+    paint();
+  }
+  async function show(){
+    active=true;
+    const ticket=++serial;
+    stop();
+    const list=projects().slice();
+    if(pack)list.unshift(pack);
+    if(!list.some(p=>pid===p.id)){
+      pid=(list.find(p=>p.assets.length)||list[0])?.id;
+      choice=undefined;
+    }
+    root.replaceChildren();
+    const title=box('<div><h1>皮肤中心</h1><p>给伙伴试新装，看看每个成长阶段的样子。</p></div>');
+    title.className="section-heading ward-heading";
+    const top=node("div","ward-tools");
+    title.append(top);root.append(title);
+    if(!pid){
+      const empty=node("div","surface ward-empty");
+      empty.append(node("h2","","还没有可试穿的伙伴"),node("p","","选择已有 Class 素材并预检，或从新建幻兽开始。"),
+        button("去发布中心",()=>document.querySelector("#draft-center").click()),
+        button("新建幻兽",()=>document.querySelector("#create").click(),"primary"));
+      root.append(empty);return;
+    }
+    pet=list.find(p=>p.id===pid);
+    const picker=el("select",null,{id:"ward-project","aria-label":"选择试穿作品"});
+    for(const p of list)picker.append(option(p.id,(p.target==="classroom"?"Class":"学院")+" · "+p.name+(p.edition?" / "+p.edition:"")));
+    picker.value=pid;
+    picker.onchange=()=>{select({id:picker.value});show().catch(e=>feedback(e.message,true));};
+    top.append(picker,button("＋ 导入皮肤",()=>editor(false),"primary"));
+    const note=node("div","ward-message","正在打开本机皮肤…");
+    note.setAttribute("role","status");
+    root.append(note);
+    top.lastChild.disabled=true;
+    let result;
+    try{result=await call("list");}catch(e){if(serial===ticket)feedback(e.message,true);return;}
+    if(serial!==ticket||!active)return;
+    data=result;
+    note.textContent="";
+    top.lastChild.disabled=false;
+    const main=box('<div class="ward-list"></div><div class="ward-fit"></div><div class="ward-info"></div>');
+    main.className="ward-main";
+    root.append(main);
+    if(!choice || (choice!=="base"&&choice!=="included"&&!variant())){
+      choice=data.selected?.id||data.variants.at(-1)?.id||(isClass()&&art("academy-10")?"included":"base");
+      rev=data.selected?.revision;
+    }
+    base=false;
+    paint();
+  }
+  async function reload(id=choice,revisionNumber=rev,msg=""){
+    const ticket=serial;
+    const result=await call("list");
+    if(!active||ticket!==serial)return;
+    data=result;
+    choose(id,revisionNumber);
+    feedback(msg);
+  }
+  function paint(){
+    stop();
+    const rail=$(".ward-list"), info=$(".ward-info"), trial=$(".ward-fit");
+    rail.replaceChildren();info.replaceChildren();trial.replaceChildren();
+    const count=1+Number(isClass())+data.variants.length;
+    const menu=node("div","ward-drawer");
+    menu.append(node("h2","","我的衣橱"),node("span","ward-counter",count));
+    rail.append(menu);
+    const rack=node("div","ward-rack");
+    rail.append(rack);
+
+    const currentCard=rack.querySelector('[aria-pressed="true"]');
+    if(currentCard){
+      if(rack.scrollWidth>rack.clientWidth)rack.scrollLeft=currentCard.offsetLeft-rack.offsetLeft-6;
+      if(rack.scrollHeight>rack.clientHeight)rack.scrollTop=currentCard.offsetTop-rack.offsetTop-6;
+    }
+    function item(id,name,caption,v){
+      const active=choice===id;
+      const entry=button("",()=>choose(id,v?.versions.at(-1)?.revision),"ward-pick");
+      entry.setAttribute("aria-pressed",String(active));
+      const r=active?version():v?.versions.at(-1);
+      const link=lookup(data.spec.slots.length-1,id,r)||data.spec.slots.map((s,i)=>lookup(i,id,r)).find(Boolean);
+      const frame=node("span","ward-thumb");
+      if(link)frame.append(image(link,""));
+      const labels=node("span","ward-item-name");
+      labels.append(node("strong","",name),node("small","",caption));
+      if(id===data.selected?.id)labels.append(node("small","ward-pin","默认 R"+data.selected.revision));
+      entry.append(frame,labels);
+      rack.append(entry);
+    }
+    item("base","原装",isClass()?"十级成长":"五种形态");
+    if(isClass())item("included","学院装","原作套装");
+    for(const v of data.variants){
+      const current=v.versions.at(-1),left=v.slots.length-Object.keys(current.assets).length;
+      item(v.id,v.name,v.category+" · "+(left?"缺 "+left+" 图":"R"+current.revision),v);
+    }
+    const desc=node("div","ward-rail-note");
+    desc.append(node("small","","仅在本机试穿"),node("p","","保留原作和投稿版本，不改变已领养的伙伴。"));
+    desc.append(button(pet.external?"返回发布中心":"查看原作品",()=>pet.external?document.querySelector("#draft-center").click():openProject(pid),"ward-link"));
+    rail.append(desc);
+    const title=node("div","ward-fit-title");
+    title.append(node("span","ward-label",data.spec.label),node("h2","",pet.name));
+    const bg=button(dark?"浅色":"深色",()=>{
+      dark=!dark;
+      $(".ward-stage").classList.toggle("night",dark);
+      bg.textContent=dark?"浅色":"深色";
+    },"ward-theme");
+    bg.setAttribute("aria-label","切换预览背景");
+    title.append(bg); trial.append(title);
+    const stage=node("div","ward-stage"+(dark?" night":""));
+    stage.append(node("span","ward-platform"),node("div","ward-picture"),node("div","ward-marker"));
+    const compare=button("对比原装",()=>{base=film?false:!base;updatePicture("switch");},"ward-compare");
+    compare.hidden=choice==="base";
+    stage.append(compare);
+    trial.append(stage);
+    const readout=node("div","ward-readout");
+    const lv=node("strong","ward-lv"),form=node("span","ward-caption");
+    readout.append(lv,form);
+    const range=el("input",null,{class:"ward-range",type:"range",min:"1",max:"10",step:"1",value:String(level),"aria-label":"成长等级"});
+    range.oninput=()=>{level=Number(range.value);updatePicture();};
+    trial.append(readout,range);
+    const samples=node("div","ward-samples"+(isClass()?" ten":""));
+    data.spec.slots.forEach((s,i)=>{
+      const b=button("",()=>{base=false;level=s.level;updatePicture("switch");},"ward-form");
+      const url=lookup(i);
+      if(url)b.append(image(url,""));
+      else b.append(node("span","ward-gap","+"));
+      b.setAttribute("aria-label",s.label+(url?"":"缺图"));
+      b.append(node("small","",s.label));
+      samples.append(b);
+    });
+    trial.append(samples);
+    const actions=node("div","ward-effects");
+    actions.append(button("加分 +1",()=>burst("+1"),"ward-point"),
+      button("升级预览",()=>{level=level===10?1:level+1;updatePicture("level");burst("Lv."+level);},"ward-level"));
+    trial.append(actions);
+    updatePicture();
+    const v=variant(),r=version();
+    const detail=node("div","ward-card"),head=node("div","ward-drawer");
+    head.append(node("h2","",selectedName()));
+    if(v){
+      const history=el("select",null,{"aria-label":"皮肤版本",id:"ward-rev"});
+      [...v.versions].reverse().forEach(item=>history.append(option(item.revision,"R"+item.revision)));
+      history.value=r.revision;history.onchange=()=>choose(choice,Number(history.value));
+      head.append(history);
+    }
+    detail.append(head);
+    const gaps=missing(),total=data.spec.slots.length;
+    const status=node("span",gaps.length?"ward-incomplete":"ward-ready",gaps.length?"待补 "+gaps.length+" 张":"形态齐全");
+    const progress=node("div","ward-line");
+    progress.append(status,node("span","",(total-gaps.length)+" / "+total+" 图"));
+    detail.append(progress);
+    if(v){
+      const meta=node("dl","ward-meta");
+      for(const [label,text] of [["创作者",v.author],["类型",v.category+" · "+data.spec.types.find(t=>t.id===v.type)?.name],["来源",r.note]]){
+        meta.append(node("dt","",label),node("dd","",text));
+      }
+      detail.append(meta);
+    }
+    if(gaps.length)detail.append(node("p","ward-missing","缺少 "+gaps.map(s=>s.label).join("、")));
+    const buttons=node("div","ward-buttons");
+    if(v&&!gaps.length){
+      const pinned=data.selected?.id===choice&&data.selected.revision===r.revision;
+      buttons.append(button(pinned?"取消默认试穿":"设为默认试穿",async()=>{
+        const picked=choice,stamp=serial;
+        await call("wear",{id:pinned?null:picked,revision:r.revision});
+        if(stamp===serial)await reload(picked,r.revision,pinned?"默认试穿已取消":"默认试穿已保存到本机");
+      },"primary"));
+    }
+    if(v&&r.revision===v.versions.length) buttons.append(button(gaps.length?"补齐皮肤":"另存新版",()=>editor(true)));
+    if(!v)buttons.append(button("导入新造型",()=>editor(false),"primary"));
+    detail.append(buttons);
+    if(v&&r.revision!==v.versions.length)detail.append(node("p","","当前为旧版，选择最新版本可继续补图。"));
+    info.append(detail);
+    if(!isClass()){
+      const motion=node("div","ward-card");
+      motion.append(node("h3","","原作互动"),node("p","","播放原作视频，动作服装以原片为准。"));
+      const actionGrid=node("div","ward-clipgrid");
+      for(const s of data.spec.videos){
+        const url=art(s.key);
+        const btn=button(s.label+(url?"":" · 待补"),()=>clip(s,url));
+        btn.disabled=!url;btn.dataset.clip=s.key;
+        actionGrid.append(btn);
+      }
+      motion.append(actionGrid);
+      if(data.spec.videos.some(s=>!art(s.key)))motion.append(button("到原作补视频",()=>openProject(pid,"assets"),"ward-link"));
+      info.append(motion);
+    }else info.append(node("p","ward-class-note","Class 使用逐级图片，基础与套装各十张。此规格不含学院动作视频。"));
+    if(v)requests(info,v,r);
+    const more=node("details","ward-more");
+    more.append(node("summary","","规格与试穿记录"),node("p","",data.spec.source+"。"+data.spec.note),
+      node("p","","本机特效预览不计真实积分或使用量。"));
+    for(const u of data.uses) {
+      const item=data.variants.find(x=>x.id===u.id);
+      more.append(node("p","",new Date(u.at).toLocaleString()+" · "+(item?item.name+" R"+u.revision:"恢复原装")));
+    }
+    info.append(more);
+  }
+  function updatePicture(effect){
+    stop();
+    const spec=data.spec,index=spec.levelMap[level-1],s=spec.slots[index];
+    const url=lookup(index,base?"base":choice),view=$(".ward-picture");
+    const title=(base?"原装":selectedName())+" · "+s.label;
+    view.replaceChildren();
+    $(".ward-marker").textContent=base?"原装":selectedName();
+    $(".ward-compare").hidden=choice==="base";
+    $(".ward-compare").textContent=base?"返回试穿":"对比原装";
+    $(".ward-compare").setAttribute("aria-pressed",String(base));
+    if(url){
+      const petArt=image(url,pet.name+" · "+title);
+      petArt.onerror=()=>view.replaceChildren(node("strong","ward-absent","图片无法读取，请核对本机素材"));
+      if(effect)petArt.className="ward-arrive";
+      view.append(petArt);
+    }else view.append(node("strong","ward-absent",s.label+" · 尚未导入"));
+    $(".ward-lv").textContent="Lv."+level;
+    $(".ward-caption").textContent=isClass()?((base?"原装":selectedName())+" · 第 "+level+" 级"):s.label;
+    $(".ward-range").value=level;
+    [...$(".ward-samples").children].forEach((b,i)=>b.setAttribute("aria-pressed",String(i===index)));
+  }
+  function burst(text){
+    const target=$(".ward-stage");
+    target.querySelector(".ward-burst")?.remove();
+    const flash=node("strong","ward-burst",text);
+    target.append(flash);
+    setTimeout(()=>flash.remove(),1150);
+  }
+  function clip(slot,url){
+    stop();
+    const view=$(".ward-picture");
+    const video=el("video",null,{controls:"",playsinline:"","aria-label":"原作"+slot.label,src:url});
+    film=video;
+    view.replaceChildren(video);
+    $(".ward-marker").textContent="原片 · "+slot.label;
+    $(".ward-compare").hidden=false;
+    $(".ward-compare").textContent="返回试穿";
+
+    video.onerror=()=>{if(film===video)feedback("原片无法播放，请核对本机文件",true);};
+    video.play().catch(()=>{if(film===video)feedback("请在播放器内点击播放");});
+    if(matchMedia("(max-width: 920px)").matches)view.scrollIntoView({block:"center"});
+  }
+
+  function modal(title,saveLabel,submit){
+    const dialog=el("dialog",null,{class:"ward-dialog","aria-label":title});
+    const form=el("form"),header=el("header"),footer=el("footer");
+    const close=button("×",()=>dialog.close());
+    close.setAttribute("aria-label","关闭");
+    header.append(el("h2",title),close);
+    const fields=node("div","ward-fields");
+    const status=node("p","ward-status");status.setAttribute("role","alert");
+    const save=node("button","primary",saveLabel);
+    save.type="submit";
+    footer.append(button("取消",()=>dialog.close()),save);
+    form.append(header,fields,status,footer);
+    dialog.append(form);
+    root.append(dialog);
+    const ticket=serial;
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(working||ticket!==serial)return;
+      working=true;
+      const fd=new FormData(form);
+      const controls=[...form.elements].filter(n=>!n.disabled);
+      for(const n of controls)n.disabled=true;
+      status.classList.remove("ward-error");
+      status.textContent="正在检查并保存到本机…";
+      try{
+        const result=await submit(Object.fromEntries(fd));
+        dialog.close();
+        if(active&&ticket===serial)await reload(result?.id||choice,result?.revision||rev,result?.msg||"已更新本机待办");
+      }catch(e){
+        status.textContent=e.message;status.classList.add("ward-error");
+        if(!dialog.open)feedback(e.message,true);
+      }finally{
+        for(const n of controls)n.disabled=false;
+        working=false;
+      }
+    };
+    dialog.oncancel=e=>{if(working)e.preventDefault();};
+    dialog.onclose=()=>dialog.remove();
+    return {dialog,form,fields,status};
+  }
+  function requests(info,v,r){
+    const more=node("details","ward-more");
+    const all=data.requests.filter(q=>q.skinId===v.id);
+    const task=all.find(q=>["open","claimed"].includes(q.status));
+    const labels={open:"待认领",claimed:"补制中",cancelled:"已取消",done:"已完成"};
+    more.append(node("summary","",task?"补制预约 · "+labels[task.status]:"补制预约"));
+    const buttons=node("div","ward-buttons");
+    const update=async(action,q)=>{
+      const ticket=serial;
+      await call(action,{requestId:q.id});
+      if(serial===ticket)await reload(choice,rev,"已更新本机待办");
+    };
+    if(task){
+      more.open=true;
+      more.append(node("strong","",task.detail),node("p","","计划 "+task.due+" · "+(task.worker||"待认领")));
+      if(task.status==="open")buttons.append(button("认领补制",()=>{
+        const m=modal("认领补制","确认认领",async body=>{
+          await call("claim",{requestId:task.id,worker:body.worker});
+        });
+        m.fields.append(box('<label>本机认领人<input required name="worker" maxlength="40" placeholder="创作者或工作位名称"></label>'));
+        m.dialog.showModal();
+      }));
+      else buttons.append(button("标记完成",()=>update("finish",task)));
+      buttons.append(button("取消预约",()=>{
+        const m=modal("取消补制预约","确认取消",async()=>{await call("cancel",{requestId:task.id});});
+        m.fields.append(node("p","","取消此条本机待办，保留已经制作的全部文件。"));m.dialog.showModal();
+      }));
+    }else if(r.revision===v.versions.length){
+      more.append(node("p","","记录一项本机补制计划，人工或已接入的工作位可以认领。"));
+      buttons.append(button("预约补制",()=>{
+        const m=modal("预约补制","保存预约",async body=>{
+          await call("reserve",{id:v.id,revision:r.revision,...body});
+        });
+        m.fields.append(node("strong","",pet.name+" · "+v.name+" · R"+r.revision),box('<label>需要补制什么<textarea name="detail" required maxlength="180"></textarea></label><label>计划完成日期<input name="due" type="date" required></label>'));
+        if(missing().length)m.form.elements.detail.value="补齐 "+missing().map(s=>s.label).join("、");
+        m.dialog.showModal();
+      }));
+    }
+    more.append(buttons);
+    for(const q of all.filter(o=>!["open","claimed"].includes(o.status)).reverse().slice(0,4))
+      more.append(node("p","",labels[q.status]+" · "+q.detail+(q.result?" · R"+q.result:"")));
+    info.append(more);
+  }
+  function fileData(file){
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onerror=()=>reject(Error("无法读取所选图片"));
+      reader.onload=()=>resolve(reader.result.split(",")[1]);
+      reader.readAsDataURL(file);
+    });
+  }
+  function slotOf(name,spec){
+    const stem=name.toLowerCase().replace(/\.(webp|png)$/i,"").trim();
+    if(spec.target==="classroom"){
+      const match=/^(?:(?:academy|outfit|lv)[-_ ]?)?0?(10|[1-9])$/.exec(stem);
+      return match?"academy-"+Number(match[1]):undefined;
+    }
+    const exact=spec.slots.find(s=>stem===s.key||stem===s.label);
+    if(exact)return exact.key;
+    const match=/^0?([1-5])(?:[_-](egg|baby|juvenile|adult|ultimate))?$/.exec(stem);
+    if(!match)return;
+    const key=spec.slots[Number(match[1])-1].key;
+    if(!match[2]||key===match[2])return key;
+  }
+  function editor(extend){
+    const original=extend?variant():null,prior=original?.versions.at(-1),spec=data.spec;
+    const pending=new Map(),urls=new Map();
+    const m=modal((extend?"补图与另存 · ":"导入皮肤 · ")+pet.name,"保存到本机",async values=>{
+      if(!pending.size)throw Error("请先选图，可只补一张");
+      const rows=[];
+      for(const [slot,file] of pending){
+        rows.push({slot,format:file.name.split(".").pop().toLowerCase(),base64:await fileData(file)});
+      }
+      const saved=await call("save",{...values,id:original?.id,revision:prior?.revision||0,type:original?.type||values.type,
+        target:spec.target,rows,rights:"local-preview"});
+      return {...saved,msg:saved.reused?"素材未变，已保留原版本":"已保存 R"+saved.revision+(saved.missing.length?" · 还需 "+saved.missing.length+" 张":" · 形态已齐全")};
+    });
+    m.dialog.addEventListener("close",()=>{for(const url of urls.values())URL.revokeObjectURL(url);});
+    const {fields,form,status}=m;
+    if(original)fields.append(node("strong","",original.name+" · 从 R"+prior.revision+" 补制，旧版本保留"));
+    else{
+      if(data.linkable.length){
+        const linked=box('<label>皮肤档案<select name="linkId"><option value="">新建独立皮肤</option></select></label>');
+        for(const family of data.linkable)linked.querySelector("select").append(option(family.id,"关联另一站 · "+family.pet+" / "+family.name+" / "+family.author));
+        fields.append(linked);
+      }
+      const group=box('<label>皮肤名称<input name="name" maxlength="32" required placeholder="给这套衣服起个名字"></label><label>创作者<input name="author" required maxlength="40" placeholder="保留原创署名"></label><label>分类<select name="category"></select></label><label>平台规格<select name="type"></select></label>');
+      group.className="ward-pair";
+      fields.append(group);
+      const controls=form.elements;
+      for(const cat of spec.categories)controls.category.append(option(cat,cat));
+      for(const type of spec.types)controls.type.append(option(type.id,type.name));
+      if(controls.linkId)controls.linkId.onchange=()=>{
+        const picked=data.linkable.find(o=>o.id===controls.linkId.value);
+        for(const key of ["name","author","category"]){
+          controls[key].disabled=!!picked;
+          controls[key].value=picked?.[key]||(key==="category"?spec.categories[0]:"");
+        }
+      };
+    }
+    fields.append(box('<label>素材来源<input name="note" maxlength="180" required placeholder="例如个人原创或授权来源"></label>'));
+    if(prior)form.elements.note.value=prior.note;
+    const band=node("div","ward-drawer"), count=node("strong",""),grid=node("div","ward-upload");
+    const bulk=el("input",null,{type:"file",multiple:"",accept:".png,.webp",hidden:"","aria-label":"批量选择皮肤图片"});
+    band.append(count,button("批量选图",()=>bulk.click()),bulk);
+    fields.append(band,grid);
+    fields.append(node("p","ward-hint",spec.min+"–"+spec.max+" px 正方形 PNG / WebP。"+(isClass()?
+      "透明四角，每张 ≤ 512 KiB。文件名 1–10 或 academy-1 至 academy-10。":
+      "每张 ≤ 6 MiB。文件名 1–5 或 egg、baby、juvenile、adult、ultimate。")+"单独选图可直接点对应位置，无需改名。"),
+      node("small","","只保存在本机供试穿，不授权投稿。"));
+    function draw(){
+      grid.replaceChildren();
+      const gaps=spec.slots.filter(s=>!pending.has(s.key)&&!prior?.assets[s.key]).length;
+      count.textContent="本次选中 "+pending.size+" 张 · "+(gaps?"尚缺 "+gaps+" 张":"已选齐");
+      for(const s of spec.slots){
+        const url=urls.get(s.key)||(prior?.assets[s.key]&&skinUrl(prior.assets[s.key]));
+        const card=node("div","ward-upload-box");
+        const one=el("input",null,{type:"file",accept:".webp,.png",hidden:"","aria-label":"选择"+s.label});
+        const chooseOne=button("",()=>one.click(),"ward-slot");
+        chooseOne.setAttribute("aria-label","选图 "+s.label);
+        chooseOne.append(url?image(url,""):node("span","ward-gap","+"),node("small","",s.label));
+        one.onchange=()=>{if(one.files.length)assign([...one.files],s.key);};
+        card.append(one,chooseOne);
+        if(pending.has(s.key))card.append(button("撤回",()=>{
+          URL.revokeObjectURL(urls.get(s.key));urls.delete(s.key);pending.delete(s.key);draw();
+        },"ward-undo"));
+        grid.append(card);
+      }
+    }
+    function assign(files,target){
+      const incoming=new Map();
+      try{
+        for(const file of files){
+          const key=target||slotOf(file.name,spec);
+          if(!key)throw Error(file.name+" 无法对应形态，请单独选择该位置。");
+          if(incoming.has(key))throw Error(file.name+" 的位置与另一张重复。");
+          if(!/\.(png|webp)$/i.test(file.name)||file.size>spec.maxBytes||file.size<32)throw Error(file.name+" 格式或大小不合要求。");
+          incoming.set(key,file);
+        }
+        for(const [key,file] of incoming){
+          if(urls.has(key))URL.revokeObjectURL(urls.get(key));
+          pending.set(key,file);urls.set(key,URL.createObjectURL(file));
+        }
+        status.textContent="";
+        draw();
+      }catch(e){status.textContent=e.message;status.classList.add("ward-error");}
+    }
+    bulk.onchange=()=>{assign([...bulk.files]);bulk.value="";};
+    draw();m.dialog.showModal();
+  }
+  return {show,hide,select};
+};

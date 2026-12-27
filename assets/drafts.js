@@ -1,4 +1,4 @@
-window.classDraftPanel = function ({ api, el, message, projects, openProject }) {
+window.classDraftPanel = function ({ api, el, message, projects, openProject, openSkins }) {
   const root = document.querySelector("#draft-panel");
   const $ = (selector) => root.querySelector(selector);
   const call = (action, data = {}) => api("/api/classroom/" + action, data);
@@ -38,6 +38,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
         <div id="source-info" class="muted" role="status"></div>
         <div id="class-preview" hidden>
           <div class="class-line"><h2 id="class-title"></h2><span class="badge good" id="check-result"></span>
+            <button id="class-wear" type="button">试穿皮肤</button>
             <button id="dark-preview">深色背景</button></div>
           <div id="class-art"></div>
           <form id="class-meta">
@@ -213,6 +214,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject }) 
     forget("已断开。重新登录后可继续原账号的任务。");
   });
   $("#class-zoom button").onclick = () => $("#class-zoom").close();
+  click("#class-wear",()=>{if(pack)openSkins(pack,true);});
   click("#dark-preview", () => {
     $("#dark-preview").textContent = $("#class-art").classList.toggle("dark") ? "浅色背景" : "深色背景";
   });
