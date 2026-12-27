@@ -7,7 +7,7 @@ const {randomUUID}=require("node:crypto");
 const {idOK,editionPetId}=require("./store.cjs");
 const {saveJSON}=require("./publish-task.cjs");
 const {sha}=require("./class-source.cjs");
-const {ClassInsights,AcademyInsights,reject}=require("./insight-sources.cjs");
+const {ClassInsights,ClassPublicInsights,AcademyInsights,reject}=require("./insight-sources.cjs");
 const maxBytes=24*1024*1024;
 const lifetime=15*60*1000;
 function fileFor(store, key) {
@@ -92,7 +92,8 @@ function materialize(store,platform,data,now) {
 class PetInsights {
   constructor(store,drafts,sources,clock=Date.now) {
     this.store=store;
-    this.sources=sources || {classroom:new ClassInsights(drafts),academy:new AcademyInsights()};
+    this.sources=sources || {classroom:new ClassInsights(drafts),
+      classPublic:new ClassPublicInsights(drafts), academy:new AcademyInsights()};
     this.clock=clock;
     this.runs=new Map();
     this.tasks=new Map();
@@ -100,28 +101,36 @@ class PetInsights {
   async dispatch(action, body) {
     const platform=body?.platform;
     if(!["academy","classroom"].includes(platform)) reject("请选择数据来源",400);
-    const source=this.sources[platform];
-    const task=this.tasks.get(platform);
+    const publicCatalog=platform==="classroom" && body.audience==="public";
+    if(body.audience!==undefined && !publicCatalog) reject("不支持此数据范围",400);
+    if(publicCatalog && !["collect","progress","clear"].includes(action))
+      reject("公开榜只提供浏览，不支持账号或归属操作",400);
+    const channel=publicCatalog?"classPublic":platform;
+    const source=this.sources[channel];
+    const task=this.tasks.get(channel);
     if(action==="progress") return {version:1,platform,state:task?.state||"idle",
       done:task?.done??0,total:task?.total??null,ready:!!source.ready()};
     if(task?.state==="reading") reject("该平台正在读取，请勿重复操作",409);
     if(action==="link") return this.link(platform,body);
     if(action==="clear") {
-      this.runs.delete(platform);
+      this.runs.delete(channel);
       // The Class window belongs to the original publishing queue.
       if(platform==="academy") await source.disconnect();
       return {cleared:true};
     }
     if(!["open","collect"].includes(action)) reject("未知数据操作",404);
     const withFeedback=platform==="academy" && body.withFeedback===true;
-    if(action==="collect" && task?.started && this.clock()-task.started<5000 &&
+    // Reuse only the sanitized public view. Never cache a signed-in session here.
+    if(publicCatalog && task?.snapshot && this.clock()-task.started<60000)
+      return task.snapshot;
+    if(action==="collect" && task?.started!=null && this.clock()-task.started<5000 &&
        !(withFeedback && task.canReadFeedback))
       reject("刚刚读取过该平台，请稍后再试",429);
     const current={state:"reading",started:action==="collect"?this.clock():task?.started};
-    this.tasks.set(platform,current);
+    this.tasks.set(channel,current);
     try {
       if(action==="open") return await source.open();
-      this.runs.delete(platform);
+      this.runs.delete(channel);
       if(!source.ready()) {
         current.started=null; // Nothing left the machine. Login should allow an immediate first read.
         reject("请先打开对应平台的登录窗口",401);
@@ -131,7 +140,11 @@ class PetInsights {
       if(!source.ready()) reject("登录窗口已关闭，未保存快照",401);
       const now=this.clock();
       const {result,key}=materialize(this.store,platform,data,now);
-      this.runs.set(platform,{id:result.run,key,until:now+lifetime,
+      if(publicCatalog) {
+        current.snapshot=result;
+        return result;
+      }
+      this.runs.set(channel,{id:result.run,key,until:now+lifetime,
         works:new Set(result.rows.map(row=>row.id))});
       current.canReadFeedback=data.admin===true && !withFeedback;
       return result;

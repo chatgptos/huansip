@@ -2,6 +2,9 @@
 const { official } = require("../academy-agent.cjs");
 const { openWindow } = require("./official-window.cjs");
 
+const {publicList}=require("./class-pilot.cjs");
+const {setTimeout:wait}=require("node:timers/promises");
+
 function reject(reason, status=422) {
   throw Object.assign(new Error(reason), {status, insight:true});
 }
@@ -30,13 +33,51 @@ function classRow(row) {
   };
 }
 
+function checkIdle(drafts) {
+  if (drafts.busy || drafts.batch?.running || drafts.batch?.pending)
+    reject("Class 正在投稿，请在当前任务完成后更新数据",409);
+}
+
+// Never pass through author drafts, review notes, query strings or arbitrary hosts.
+function publicRow(item) {
+  const {id,name,author,visibility,live,values}=classRow(item);
+  if(!["published","preview"].includes(visibility) || item.has_public_version!==true)
+    reject("Class 公开状态发生变化，已保留上次快照",409);
+  const url=typeof item.thumbnail==="string" ? item.thumbnail : "";
+  let thumbnail=null;
+  if(/^https:\/\/img\.bjcwyuan\.com\/class\/api\/pet-assets\/[a-f0-9]{64}\.webp$/.test(url))
+    thumbnail=url;
+  else if(url==="/api/community-public/projects/"+id+"/image/10" ||
+    /^\/api\/creator-media55\/[a-f0-9]{64}\.webp$/.test(url))
+    thumbnail="https://class.bjcwyuan.com"+url;
+  return {id,name,author,visibility,live,values,thumbnail,
+    growth:count(item.growth_count),outfits:count(item.outfit_count)};
+}
+
+class ClassPublicInsights {
+  constructor(drafts,get=fetch) { this.drafts=drafts; this.get=get; }
+  ready() { return true; }
+  async collect(progress) {
+    let first=true;
+    const entries=await publicList(async (url,options)=>{
+      if(!first) await wait(170);
+      first=false;
+      checkIdle(this.drafts);
+      const response=await this.get(url,options);
+      if(response.status===429) reject("公开目录暂时限流，请稍后再试",429);
+      if(response.status!==200) reject("无法读取 Class 公开目录，请稍后重试",502);
+      return response;
+    },{project:publicRow,progress});
+    checkIdle(this.drafts);
+    return {scope:"class-public-v1",audience:"public",source:"/api/community-public/projects",
+      rows:[...entries.values()]};
+  }
+}
+
 class ClassInsights {
   constructor(drafts) { this.drafts=drafts; }
   ready() { return this.drafts.api.ready(); }
-  checkIdle() {
-    if (this.drafts.busy || this.drafts.batch?.running || this.drafts.batch?.pending)
-      reject("Class 正在投稿，请在当前任务完成后更新数据",409);
-  }
+  checkIdle() { checkIdle(this.drafts); }
   async open() {
     this.checkIdle();
     return this.drafts.api.open();
@@ -167,4 +208,4 @@ class AcademyInsights {
       feedbackError:withFeedback && !feedback ? (data.isAdmin ? "反馈暂时无法读取" : "仅学院管理员可读取反馈摘要") : null};
   }
 }
-module.exports={ClassInsights,AcademyInsights,reject,academyRows,issues,inAcademy};
+module.exports={ClassInsights,ClassPublicInsights,AcademyInsights,reject,academyRows,issues,inAcademy};

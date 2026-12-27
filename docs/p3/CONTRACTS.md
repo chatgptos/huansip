@@ -4,10 +4,13 @@
 
 |来源|读取口径|限制|
 |---|---|---|
+|Class GET /api/community-public/projects?page=N|公开作品、10 级缩略图、成长图数、附加套装数、作品爱心和预约|仅用户选择公开榜并点击读取时发起。固定源、无登录凭据、拒绝重定向、逐页限速，50 页封顶。公开预览不合并为上架|
 |Class GET /api/developer/community/projects?size=100&page=N|本人作品 id、修订、版本、状态、support_count 爱心、reservation_count 预约|顺序分页，上限 300 份，校验页数、总数、唯一 ID 和前后身份。不可从详情默认值推断爱心|
 |Class GET /api/developer/community/self|作者项目数、已发布数、预约、教师与家庭爱心及更多成长或换装意愿|爱心含资源。作者总量不分配给单宠，意愿不是使用次数|
 |学院 POST /api/pet-library/catalog|协议 3 可见宠物 id、likeCount、版本|目录可见不证明投稿已通过或可领养，缓存值可能有延迟|
 |学院 POST /api/pet-library/admin-feedbacks|仅管理员主动读取最近 20 条问题的编号、类别、宠物 ID、时间和处理状态|不取详情、不落盘，无联系人、账号或反馈原文。问题不能当作评论|
+
+公开榜用原 API，传 platform=classroom 和 audience=public，仅支持 collect、progress、clear，不开登录窗口，不提供本机关联。60 秒复用同一份完整结果。每页前检查发布队列，遇到忙碌、重复 ID、私有状态、页数或总数变化即停止，失败不覆盖快照。Class 原端 CommunityMaterials::listing 按作品统计 community_support，预约用 reservation_count。只有 visibility=published 且 live=true 标为已上架，表示公开版与当前在用版匹配。revision 可能属于新草稿，不当作公开版本。outfit_count 仅指附加套装，不代表 20 张素材逐一验收。缩略图限 Class 公开同作品路径或指定内容哈希，不能自填外站地址。
 
 工作区 pet-insights-v1 存放独立 JSON 快照，按平台和账号范围摘要分文件，学院仅保留可见目录。history 按作品号和 UTC 日期取最后一次，每作品最多 90 个采样日，聚合数据没有原始事件号。版本字段存在才记录。手动关联只写 links；学院自动匹配以导出的精确版本 ID 为准。缺失值 null。无线上 DDL，不迁移项目文件，旧客户端忽略此目录。拒绝损坏文件、身份变化、不完整页和并发刷新。读取不改变平台作品、授权或发布进度。
 

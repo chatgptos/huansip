@@ -4,7 +4,7 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs"), path=require("node:path"), os=require("node:os"), vm=require("node:vm");
 const {Studio}=require("../scripts/lib/store.cjs");
 const {PetInsights}=require("../scripts/lib/pet-insights.cjs");
-const {ClassInsights,AcademyInsights}=require("../scripts/lib/insight-sources.cjs");
+const {ClassInsights,ClassPublicInsights,AcademyInsights}=require("../scripts/lib/insight-sources.cjs");
 const {ClassSession}=require("../scripts/lib/class-session.cjs");
 const {official}=require("../scripts/academy-agent.cjs");
 const cid="f".repeat(32), aid="fox-r1-studio";
@@ -164,4 +164,93 @@ test("Corrupt cache is preserved and a stale mapping cannot replace another run"
   fs.writeFileSync(file,"{");
   await assert.rejects(f.center.dispatch("collect",classBody),e=>e.status===409);
   assert.equal(fs.readFileSync(file,"utf8"),"{");
+});
+
+const pub={...classBody,audience:"public"};
+const publicItem={id:cid,name:"同名",author_name:"public-author",has_public_version:true,
+  visibility:"published",live:true,review_status:"pending",support_count:10,reservation_count:0,
+  growth_count:10,outfit_count:1,draft:{version_id:"secret-draft"},revision:5,review_note:"secret-note",
+  thumbnail:"https://img.bjcwyuan.com/class/api/pet-assets/"+"1".repeat(64)+".webp"};
+function response(items,page=1,pages=1,total=items.length) {
+  return {status:200,json:async()=>({items,page,pages,total})};
+}
+test("Class public browser is independent of login, manual links, and private revision history",async t=>{
+  const f=setup(t);
+  let reads=0;
+  f.sources.classPublic=new ClassPublicInsights(f.drafts,async (url,options)=>{
+    reads++;
+    const expected="https://class.bjcwyuan.com/api/community-public/projects?page=";
+    assert.equal(url,expected+reads);
+    assert.equal(options.credentials,"omit");
+    assert.equal(options.headers,undefined);
+    assert.equal(options.redirect,"error");
+    assert.equal(options.method||"GET","GET");
+    return response([reads===1 ? publicItem : {...publicItem,id:"e".repeat(32),visibility:"preview",
+      live:false,support_count:undefined,thumbnail:publicItem.thumbnail+"?query=blocked"}],reads,2,2);
+  });
+  assert.equal((await f.center.dispatch("progress",pub)).state,"idle");
+  const a=await f.center.dispatch("collect",pub);
+  assert.equal(a.platform,"classroom");
+  assert.equal(a.audience,"public");
+  assert.equal(a.rows[0].localId,null);
+  assert.equal(a.rows[0].thumbnail,publicItem.thumbnail);
+  assert.equal(a.rows[0].growth,10);
+  assert.equal(a.rows[0].outfits,1);
+  assert.equal(a.rows[1].thumbnail,null);
+  assert.equal(a.rows[1].values.support,null);
+  assert.equal(a.rows[0].values.reservations,0);
+  assert.equal(a.rows[0].live,true);
+  assert.doesNotMatch(JSON.stringify(a),/secret-|version_id|pending|blocked/);
+  assert.doesNotMatch(f.data(),/public-author|secret-|thumbnail|同名/);
+  assert.equal(f.calls.length,0);
+  assert.equal((await f.center.dispatch("collect",pub)).run,a.run);
+  assert.equal(reads,2);
+  const mine=await f.center.dispatch("collect",classBody);
+  assert.equal(fs.readdirSync(f.dir).length,2);
+  assert.equal(mine.rows[0].values.support,0);
+  for(const action of ["link","open"]) await assert.rejects(f.center.dispatch(action,pub),e=>e.status===400);
+  await assert.rejects(f.center.dispatch("link",{...classBody,run:a.run,workId:cid,projectId:"fox"}),e=>e.status===409);
+  await f.center.dispatch("clear",pub);
+  await f.center.dispatch("link",{...classBody,run:mine.run,workId:cid,projectId:"fox"});
+  await assert.rejects(f.center.dispatch("collect",{platform:"academy",audience:"public"}),e=>e.status===400);
+});
+test("Class public refresh aborts on changed catalog, hidden rows, rate limit or an active upload",async t=>{
+  const f=setup(t);
+  let next=response([publicItem]),reads=0;
+  f.sources.classPublic=new ClassPublicInsights(f.drafts,async()=>{reads++;return next;});
+  const run=()=>f.center.dispatch("collect",pub);
+  await run();
+  const first=f.data();
+  f.step(61000);
+  f.drafts.batch={pending:true};
+  await assert.rejects(run(),e=>e.status===409);
+  assert.equal(reads,1);
+  f.drafts.batch=null;
+  for(const failure of [response([publicItem,publicItem]),response([publicItem],1,1,2),
+    response([{...publicItem,visibility:"private"}]),response([{...publicItem,has_public_version:false}]),
+    {status:429},{status:302}]) {
+    f.step();
+    next=failure;
+    await assert.rejects(run(),e=>failure.status!==429 || e.status===429);
+    assert.equal(f.data(),first);
+  }
+  f.step(86400000);
+  next=response([{...publicItem,support_count:11,thumbnail:"/api/community-public/projects/"+cid+"/image/10"}]);
+  const b=await run();
+  assert.deepEqual(b.rows[0].history.map(i=>i.values.support),[10,11]);
+  assert(b.rows[0].thumbnail.startsWith("https://class.bjcwyuan.com/"));
+});
+test("a Class upload starting during pagination cancels remaining public reads",async t=>{
+  const f=setup(t);
+  let reads=0;
+  f.sources.classPublic=new ClassPublicInsights(f.drafts,async()=>{
+    reads++;
+    f.drafts.busy=true;
+    return response([publicItem],1,2,2);
+  });
+  const active=f.center.dispatch("collect",pub);
+  await assert.rejects(f.center.dispatch("collect",pub),e=>e.status===409);
+  await assert.rejects(active,e=>e.status===409);
+  assert.equal(reads,1);
+  assert(!fs.existsSync(f.dir));
 });

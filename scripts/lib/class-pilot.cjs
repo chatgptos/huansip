@@ -10,7 +10,12 @@ const normalize = s => s.normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
 const isProject = id => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
 const isDigest = s => typeof s === "string" && /^[a-f0-9]{64}$/.test(s);
 
-async function publicList(get = fetch) {
+// The pilot needs only duplicate keys. The data center projects the same
+// validated pages into a different, public-only set of fields.
+function pilotRow(p) {
+  return {name:normalize(p.name), live:p.live === true && p.review_status === "published"};
+}
+async function publicList(get = fetch, {project=pilotRow, progress}={}) {
   const all = new Map();
   let pages, total;
   for (let page = 1; ; page++) {
@@ -21,12 +26,14 @@ async function publicList(get = fetch) {
     if (page === 1) { pages = data.pages; total = data.total; }
     if (!Number.isSafeInteger(pages) || pages < 1 || pages > 50 ||
         data.page !== page || data.pages !== pages || data.total !== total ||
-        !Number.isSafeInteger(total) || !Array.isArray(data.items)) throw Error("目录分页发生变化");
+        !Number.isSafeInteger(total) || total < 0 || !Array.isArray(data.items) ||
+        data.items.length > 100 || all.size + data.items.length > total) throw Error("目录分页发生变化");
     for (const p of data.items) {
       if (!isProject(p.id) || all.has(p.id) || typeof p.name !== "string" || !normalize(p.name))
         throw Error("目录不完整");
-      all.set(p.id, {name:normalize(p.name), live:p.live === true && p.review_status === "published"});
+      all.set(p.id,project(p));
     }
+    progress?.(all.size,total);
     if (page === pages) break;
   }
   if (all.size !== total) throw Error("目录数量发生变化");

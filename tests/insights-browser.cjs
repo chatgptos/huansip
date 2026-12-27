@@ -106,7 +106,7 @@ async function test() {
       await p.fill("#pi-search","not-a-real-id");
       assert.equal(await p.isVisible("#pi-detail"),false);
       await p.fill("#pi-search","");
-      await click("Class");
+      await click("Class 我的作品");
       if(width===1366) {
         await click("读取数据");
         await p.locator("#pi-note.pi-error").waitFor();
@@ -141,7 +141,7 @@ async function test() {
       await p.waitForFunction(()=>!document.querySelector(".pi-issue"));
       await click("全部作品");
       await click("数据中心");
-      await click("Class");
+      await click("Class 我的作品");
       assert.equal(await p.isVisible(".pi-entry"),false);
       await click("发布中心");
       await p.waitForSelector("#draft-panel");
