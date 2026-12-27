@@ -32,6 +32,10 @@ async function verify(platform, status=200) {
         if(u.pathname==="/") return route.fulfill({status,contentType:"text/html",body:"<main>offline</main>"});
         if(["/api/auth/login","/api/auth/logout"].includes(u.pathname))
           return route.fulfill({status:200,json:{}});
+        if(!classroom && u.pathname==="/api/auth/verify")
+          return route.fulfill({status:200,json:{code:0,data:{ok:true,userId:"private-id",nickname:"private-name"}}});
+        if(!classroom && u.pathname==="/api/pet-library/catalog")
+          return route.fulfill({status:200,json:{code:0,data:{pets:[{id:"sample",name:"作品",settings:{directoryVisible:true},likeCount:4}]}}});
         return route.abort();
       });
       return page;
@@ -63,10 +67,18 @@ async function verify(platform, status=200) {
     const account=source.connection();
     assert.notEqual(account,entry);
     assert.equal(account.phase,"detected");
+    if(!classroom) {
+      await page.evaluate(()=>localStorage.setItem("tt-auth-token","temporary-test-value"));
+      const view=await source.collect(()=>{},false);
+      assert.match(view.scope,/^account-v2:[a-f0-9]{64}$/);
+      assert.equal(view.rows[0].values.likes,4);
+      assert.doesNotMatch(JSON.stringify(view),/private-id|private-name|temporary-test-value/);
+    }
     await page.evaluate(()=>fetch("/api/auth/logout",{method:"POST"}).then(r=>r.ok));
     assert.equal(source.connection().phase,"expired");
     assert.notEqual(account,source.connection());
-    assert.deepEqual(requests.filter(r=>r.includes("/api/")),["POST /api/auth/login","POST /api/auth/logout"]);
+    assert.deepEqual(requests.filter(r=>r.includes("/api/")),["POST /api/auth/login",
+      ...(classroom?[]:["POST /api/auth/verify","POST /api/pet-library/catalog"]),"POST /api/auth/logout"]);
     console.log(platform,"isolated Edge sign-in, reuse and invalidation OK");
   } finally {
     await api.disconnect();

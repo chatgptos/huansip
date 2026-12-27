@@ -13,7 +13,7 @@ function watchLogin(page, origin) {
     try { frame = response.request().frame(); } catch { return; }
     if (frame !== page.mainFrame()) return;
     if (url.pathname === "/api/auth/logout" ||
-        (url.pathname === "/api/auth/me" && response.status() === 401)) {
+        (["/api/auth/me","/api/auth/verify"].includes(url.pathname) && response.status() === 401)) {
       if (url.pathname === "/api/auth/logout" || windows.get(page).phase !== "waiting")
         windows.set(page, { phase: "expired" });
     } else if (url.pathname === "/api/auth/login" && response.request().method() === "POST" &&

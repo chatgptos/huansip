@@ -33,7 +33,7 @@ function setup(t) {
   };
   const drafts={api:session};
   const academy=new AcademyInsights();
-  const reply={isAdmin:true,pets:[
+  const reply={viewer:"isolated-principal-1",isAdmin:true,pets:[
     {id:aid,name:"同名",likeCount:4,settings:{directoryVisible:true,rightsStatus:"original"}},
     {id:"blocked",settings:{directoryVisible:true,rightsStatus:"blocked"}},
     {id:"hidden",settings:{directoryVisible:false}},
@@ -41,12 +41,20 @@ function setup(t) {
   ],feedback:[{id:"7b85b489-80aa-49a7-a472-59660f380987",petId:aid,status:"open",category:"image",
      createdAt:"2026-09-15T00:00:00.000Z",userId:"person",description:"private",contact:"private"}]};
   academy.page={url:()=>official,isClosed:()=>false,evaluate:async(fn,args)=>{
-    const context={args,location:{origin:official},localStorage:{getItem:()=>"unexported"},
+    const context={args,location:{origin:official},localStorage:{getItem:()=>reply.session??"unexported"},
+      crypto:require("node:crypto").webcrypto,TextEncoder,
       window:{},AbortSignal,fetch:async(route,o)=>{
         assert.equal(o.method,"POST");
         assert.equal(o.mode,"same-origin");
         assert.equal(o.redirect,"error");
         calls.push(route);
+        if(route==="/api/auth/verify") {
+          assert.deepEqual(JSON.parse(o.body),{});
+          if(reply.switchDuringVerify) reply.session="new-test-session";
+          return {ok:true,json:async()=>({code:0,data:{ok:true,userId:reply.viewer,username:"private-account"}})};
+        }
+        if(reply.feedbackFailure && route.endsWith("admin-feedbacks"))
+          return {ok:false,status:reply.feedbackFailure};
         assert.ok(["/api/pet-library/catalog","/api/pet-library/admin-feedbacks"].includes(route));
         return {ok:true,json:async()=>({code:0,data:route.endsWith("/catalog") ? reply : {items:reply.feedback}})};
       }};
@@ -78,7 +86,7 @@ test("Academy joins exact local export ID only, filters hidden pets, feedback is
   assert.equal(a.rows[0].localId,"fox");
   assert.equal(a.rows[1].localId,null);
   assert.equal(a.rows[1].values.likes,null);
-  assert.deepEqual(f.calls,["/api/pet-library/catalog"]);
+  assert.deepEqual(f.calls,["/api/auth/verify","/api/pet-library/catalog"]);
   const b=await f.center.dispatch("collect",{...academyBody,withFeedback:true});
   assert.equal(b.feedback[0].category,"image");
   assert.doesNotMatch(JSON.stringify(b),/unexported|private|person|description|contact/);
@@ -394,7 +402,8 @@ test("Auth change during a read cancels snapshot persistence, before any work is
   const f=setup(t);
   const {tab,signal}=observedTab(f.sources.academy.page);
   f.sources.academy.page=tab;
-  tab.evaluate=async()=>{signal();return f.reply;};
+  const evaluate=tab.evaluate;
+  tab.evaluate=async(...args)=>{signal();return evaluate(...args);};
   await assert.rejects(f.center.dispatch("collect",academyBody),e=>e.status===401);
   assert.equal(fs.existsSync(f.dir),false);
 });
@@ -463,6 +472,80 @@ test("Older aggregate-only readings are kept in the log, never converted into ma
   assert.deepEqual(expired.comparisons,[]);
   assert.equal(expired.sample.from,null);
   assert.equal(expired.readings.length,1);
+});
+
+test("Academy keeps links and comparisons separate across users, sessions and unscoped legacy snapshots",async t=>{
+  const f=setup(t);
+  // rc.6 stored a catalog without proof of ownership. Do not inherit its links.
+  const legacyKey=require("node:crypto").createHash("sha256")
+    .update(JSON.stringify(["pet-insights-v1","academy","visible-catalog"])).digest("hex");
+  fs.mkdirSync(f.dir);
+  const file=path.join(f.dir,legacyKey+".json");
+  const old=JSON.stringify({version:1,key:legacyKey,history:{},links:{"work:same-name":"fox"}});
+  fs.writeFileSync(file,old,{flag:"wx"});
+  const read=()=>f.center.dispatch("collect",academyBody);
+  const first=await read();
+  assert.equal(first.rows[1].localId,null);
+  await f.center.dispatch("link",{...academyBody,run:first.run,workId:"same-name",projectId:"fox"});
+  const account=f.reply.viewer;
+  f.reply.viewer="isolated-principal-2";
+  f.step(86400000);
+  const second=await read();
+  assert.equal(second.rows[1].localId,null);
+  assert.equal(second.rows[0].history.length,1);
+  assert.equal(second.sample.from,null);
+  await assert.rejects(f.center.dispatch("link",{...academyBody,run:first.run,workId:aid,projectId:null}),e=>e.status===409);
+  f.reply.viewer=account;
+  f.reply.session="another-local-session";
+  f.reply.pets[0].likeCount=7;
+  f.step();
+  const back=await read();
+  assert.equal(back.rows[1].localId,"fox");
+  assert.equal(back.sample.from,first.at);
+  assert.equal(back.rows[0].history.length,2);
+  assert.equal(back.rows[0].change.delta.likes,3);
+  assert.equal(fs.readdirSync(f.dir).length,3);
+  assert.equal(fs.readFileSync(file,"utf8"),old);
+  assert.doesNotMatch(JSON.stringify([first,second,back])+f.data(),/isolated-principal|private-account|another-local-session|unexported|account-v2/);
+});
+
+test("No Academy identity, stale login or revoked access cannot publish a new snapshot",async t=>{
+  const f=setup(t);
+  const read=()=>f.center.dispatch("collect",{...academyBody,withFeedback:true});
+  for(const viewer of [undefined,null," ",0,-1,{},["not-an-id"]]){
+    f.reply.viewer=viewer;
+    await assert.rejects(read(),e=>e.status===401);
+  }
+  f.reply.viewer="member-1";
+  f.reply.switchDuringVerify=true;
+  await assert.rejects(read(),e=>e.status===401);
+  assert(!fs.existsSync(f.dir));
+  assert(f.calls.every(x=>x==="/api/auth/verify"));
+  f.reply.switchDuringVerify=false;
+  const before=await read();
+  const good=f.data();
+  f.step();
+  f.reply.feedbackFailure=401;
+  await assert.rejects(read(),e=>e.status===401);
+  assert.equal(f.data(),good);
+  assert.equal((await f.center.dispatch("progress",{...academyBody,run:before.run})).current,false);
+  f.reply.feedbackFailure=403;
+  const denied=await read();
+  assert.equal(denied.admin,false);
+  assert.equal(denied.feedback,null);
+  assert.match(denied.feedbackError,/管理员/);
+});
+
+test("A 401 from the Academy verify route invalidates the open view",async t=>{
+  const f=setup(t);
+  const {tab,signal}=observedTab(f.sources.academy.page);
+  f.sources.academy.page=tab;
+  signal();
+  const {run}=await f.center.dispatch("collect",academyBody);
+  signal("verify",401);
+  const state=await f.center.dispatch("progress",{...academyBody,run});
+  assert.equal(state.current,false);
+  assert.equal(state.connection,"expired");
 });
 
 test("Public history can be reopened offline after restart, covering earlier endpoints and missing metrics",async t=>{

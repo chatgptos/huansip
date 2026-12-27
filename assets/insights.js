@@ -560,7 +560,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       el("span",label,{class:"pi-session "+mode}));
     copy.append(heading,note(s?"更新于 "+when(s.at): waitUntil?
       "在官方窗口完成登录。如果没有自动读取，请点「我已登录，读取数据」。":
-      isClass()?"使用发布中心的官方窗口，只读取本人的作品和贡献。":"前往学院登录，读取可见宠物的喜欢数。管理员可另选反馈摘要。"));
+      isClass()?"使用发布中心的官方窗口，只读取本人的作品和贡献。":"核验学院账号后读取可见宠物的喜欢数。手动关联按账号保存，管理员可另读反馈摘要。"));
     if(s || (connected && !waitUntil)) {
       controls.append(button(s?"更新数据":"读取数据",()=>action("collect"),"primary"));
     } else {

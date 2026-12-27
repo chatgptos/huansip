@@ -1,5 +1,7 @@
 # S2 · P3-07 数据中心 v1
 
+**学院账号隔离。** 只在官方窗口用既有登录态核验身份，按站点和账号计算稳定摘要，再由原数据层生成本机文件键。前端不接收标识与摘要。读取中账号改变、会话失效时不写入。管理员反馈被拒绝时不返回其摘要。rc.6 及之前的 visible-catalog 不能判明归属，保留文件，禁止将其历史和手工关联自动归给任何人。新账号首次读取从新基准开始，已知版本按原精确规则自动匹配，其他关联由本人重新确认。
+
 **本机公开记录。** POST /api/insights/v1/history 沿用工作台本机同源和 CSRF。仅接受 platform=classroom、audience=public 和可选 until（已保存的 ISO UTC 终点）。只读对应的公开索引，不触发采集、登录或续期。返回 metrics、readings（at、count、totals）、选中的 at 与 comparisons。不接受工作区、账号或文件路径参数。无历史返回空列表，旧记录缺少完整分项时 totals 为 null，每个缺值指标也保留 null。无效范围返回 400，记录不匹配或不完整的终点返回 409。CSV 由本机从 readings 生成，只含 UTC 时间和各次总数，缺值留空。不返回作品 ID、名称、署名、缩略图或授权数据。
 
 公开署名排行仅在本机使用当前公开榜的展示署名分组。无署名不入组，同一署名可能来自不同用户。总数缺值显示未提供。净变化按所选起点和本次均有值的作品汇总，列出可比份数。沿用原有数据，不新增接口和采集。
@@ -15,10 +17,11 @@
 |Class GET /api/community-public/projects?page=N|公开作品、10 级缩略图、成长图数、附加套装数、作品爱心和预约|仅用户选择公开榜并点击读取时发起。固定源、无登录凭据、拒绝重定向、逐页限速，50 页封顶。公开预览不合并为上架|
 |Class GET /api/developer/community/projects?size=100&page=N|本人作品 id、修订、版本、状态、support_count 爱心、reservation_count 预约|顺序分页，上限 300 份，校验页数、总数、唯一 ID 和前后身份。不可从详情默认值推断爱心|
 |Class GET /api/developer/community/self|作者项目数、已发布数、预约、教师与家庭爱心及更多成长或换装意愿|爱心含资源。作者总量不分配给单宠，意愿不是使用次数|
+|学院 POST /api/auth/verify|仅在官方窗口使用本次已验证的账号标识分隔本机索引|仅本人发起读取时调用。原始返回、账号和凭据不带出窗口，缺少可验证身份则停止。|
 |学院 POST /api/pet-library/catalog|协议 3 可见宠物 id、likeCount、版本|目录可见不证明投稿已通过或可领养，缓存值可能有延迟|
 |学院 POST /api/pet-library/admin-feedbacks|仅管理员主动读取最近 20 条问题的编号、类别、宠物 ID、时间和处理状态|不取详情、不落盘，无联系人、账号或反馈原文。问题不能当作评论|
 
-公开榜用原 API，传 platform=classroom 和 audience=public，仅支持 collect、progress、clear，不开登录窗口，不提供本机关联。60 秒复用同一份完整结果。每页前检查发布队列，遇到忙碌、重复 ID、私有状态、页数或总数变化即停止，失败不覆盖快照。Class 原端 CommunityMaterials::listing 按作品统计 community_support，预约用 reservation_count。只有 visibility=published 且 live=true 标为已上架，表示公开版与当前在用版匹配。revision 可能属于新草稿，不当作公开版本。outfit_count 仅指附加套装，不代表 20 张素材逐一验收。缩略图限 Class 公开同作品路径或指定内容哈希，不能自填外站地址。
+公开榜用原 API，传 platform=classroom 和 audience=public，仅支持 collect、progress、clear、history，不开登录窗口，不提供本机关联。60 秒复用同一份完整结果。每页前检查发布队列，遇到忙碌、重复 ID、私有状态、页数或总数变化即停止，失败不覆盖快照。Class 原端 CommunityMaterials::listing 按作品统计 community_support，预约用 reservation_count。只有 visibility=published 且 live=true 标为已上架，表示公开版与当前在用版匹配。revision 可能属于新草稿，不当作公开版本。outfit_count 仅指附加套装，不代表 20 张素材逐一验收。缩略图限 Class 公开同作品路径或指定内容哈希，不能自填外站地址。
 
 作者视图的公开核对只做内存对照，各取一份带读取时间的完整快照。主键为同一 Class 作品 ID。本人 visibility 和公开记录不一致、live 缺失或公开版不在用时提示需核对。两端均为 published 且 live 为真才显示当前版在架。公开版 live 为真且本人当前版 live 为假表示另有公开版。未匹配只表示榜中未见，不能证明已删除。此操作不发起补传，不授予关联、审核或上架权限。核对不延长本人数据的本页显示时间。单宠趋势从读数日期往前取 7、30、90 个 UTC 日，首末有效快照相减。仅按有记录的日期绘图，少于两次有效采样不推算变化。
 

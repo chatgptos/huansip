@@ -176,7 +176,8 @@ async function inAcademy({site, withFeedback}) {
   const token=localStorage.getItem("tt-auth-token");
   if(!token) return {error:401};
   async function read(route, input) {
-    const response=await fetch("/api/pet-library/"+route,{
+    if(token!==localStorage.getItem("tt-auth-token")) return {error:401};
+    const response=await fetch(route,{
       method:"POST",mode:"same-origin",credentials:"same-origin",redirect:"error",cache:"no-store",
       signal:AbortSignal.timeout(20000),
       headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
@@ -187,16 +188,28 @@ async function inAcademy({site, withFeedback}) {
     if ([401,403,429].includes(packet?.code)) return {error:packet.code};
     return packet?.code===0 && packet.data ? packet.data : {error:502};
   }
-  const catalog=await read("catalog",{catalogProtocol:3,catalogRevision:window.HSXY_PET_CATALOG_REVISION||""});
+  // The visible catalog has no stable account identifier. Resolve it within
+  // the official window and return only a scoped digest, never the profile.
+  const account=await read("/api/auth/verify",{});
+  if(account.error) return {error:account.error};
+  const id=account.userId;
+  if(account.ok!==true || !(typeof id==="string" && id.length<=128 && id.trim() ||
+    Number.isSafeInteger(id) && id>0)) return {error:401};
+  const bytes=new TextEncoder().encode(JSON.stringify(["academy-catalog-v2",site,String(id)]));
+  const hash=await crypto.subtle.digest("SHA-256",bytes);
+  const scope=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,"0")).join("");
+  const catalog=await read("/api/pet-library/catalog",{catalogProtocol:3,catalogRevision:window.HSXY_PET_CATALOG_REVISION||""});
   if(catalog.error || !Array.isArray(catalog.pets)) return {error:catalog.error||502};
   const pets=catalog.pets.map(({id,name,series,edition,familyId,previewOnly,likeCount,settings})=>
     ({id,name,series,edition,familyId,previewOnly,likeCount,settings:{
       directoryVisible:settings?.directoryVisible,existingVisible:settings?.existingVisible,rightsStatus:settings?.rightsStatus
     }}));
-  const data={pets,isAdmin:catalog.isAdmin===true};
+  const data={pets,scope,isAdmin:catalog.isAdmin===true};
   if (withFeedback && data.isAdmin) {
     try {
-      const list=await read("admin-feedbacks",{state:"all",offset:0,limit:20});
+      const list=await read("/api/pet-library/admin-feedbacks",{state:"all",offset:0,limit:20});
+      if(list.error===401) return {error:401};
+      if(list.error===403) data.isAdmin=false;
       if(Array.isArray(list.items)) data.feedback=list.items.map(({id,petId,category,status,createdAt})=>
         ({id,petId,category,status,createdAt}));
     } catch { /* Catalog and feedback have independent availability. */ }
@@ -218,10 +231,12 @@ class AcademyInsights {
     if(!this.ready()) reject("请先打开学院登录窗口",401);
     const data=await this.page.evaluate(inAcademy,{site:official,withFeedback});
     if(data?.error) throw Object.assign(Error(),{status:data.error});
+    if(typeof data?.scope!=="string" || !/^[0-9a-f]{64}$/.test(data.scope))
+      reject("未能核验学院账号，请在官方窗口重新登录",401);
     const rows=academyRows(data);
     progress(rows.length,rows.length);
     const feedback=withFeedback && data.isAdmin && data.feedback ? issues(data.feedback) : null;
-    return {scope:"visible-catalog",source:"/api/pet-library/catalog",rows,
+    return {scope:"account-v2:"+data.scope,source:"/api/pet-library/catalog",rows,
       admin:data.isAdmin===true,feedback,feedbackSource:"/api/pet-library/admin-feedbacks",
       feedbackError:withFeedback && !feedback ? (data.isAdmin ? "反馈暂时无法读取" : "仅学院管理员可读取反馈摘要") : null};
   }
