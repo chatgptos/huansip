@@ -49,7 +49,7 @@ async function test() {
     const original=entries.map(p=>JSON.stringify(p));
     const pictures=process.argv[2] && path.resolve(process.argv[2]);
     if(pictures) fs.mkdirSync(pictures,{recursive:true});
-    // Two earlier UTC observations in the temp workspace exercise the trend
+    // Earlier UTC observations in the temp workspace exercise the trend
     // without writing to an author's archive or using a real account.
     require("./insights-offline.cjs");
     const {ClassDrafts}=require(path.join(root,"scripts/lib/class-drafts.cjs"));
@@ -57,10 +57,10 @@ async function test() {
     const fake=new ClassDrafts(home);
     await fake.api.open();
     const list=fake.api.listForInsights.bind(fake.api);
-    for(const days of [2,1]){
+    for(const days of [40,2,1]){
       fake.api.listForInsights=async page=>{
         const data=await list(page);
-        data.items[1].support_count=10-3*days;
+        data.items[1].support_count=days===40?15:10-3*days;
         return data;
       };
       const seed=new PetInsights(store,fake,null,()=>Date.now()-days*86400000);
@@ -126,7 +126,30 @@ async function test() {
       await p.waitForFunction(name=>document.querySelector("#pi-detail").textContent.includes(name),entries[0].name);
       assert.equal(await p.locator(".pi-column").count(),3);
       assert.match(await p.innerText("#pi-detail"),/净变化 \+6/);
+      await p.selectOption('select[aria-label="趋势时间范围"]',"90");
+      assert.equal(await p.locator(".pi-column").count(),4);
+      assert.match(await p.innerText("#pi-detail"),/净变化 −5/);
+      await p.selectOption('select[aria-label="趋势时间范围"]',"7");
+      await p.selectOption('select[aria-label="趋势指标"]',"reservations");
+      assert.match(await p.innerText("#pi-detail"),/净变化 0/);
+      await p.selectOption('select[aria-label="趋势指标"]',"support");
+      assert.match(await p.innerText("#pi-detail"),/净变化 \+6/);
+      await click("核对公开状态");
+      await p.getByRole("button",{name:"当前版在架 1",exact:true}).waitFor();
+      await click("另有公开版 1");
+      assert.equal(await p.locator(".pi-entry").count(),1);
+      assert.match(await p.innerText("#pi-detail"),/公开名 · 旧版海星/);
+      assert.match(await p.innerText("#pi-detail"),/审核中/);
+      await click("榜中未见 1");
+      assert.match(await p.innerText("#pi-detail"),/隔离测试 · 草稿/);
+      assert.doesNotMatch(await p.innerText("#pi-detail"),/公开名称/);
+      await click("全部 3");
       await screen("class-isolated");
+      await click("查看公开版");
+      assert.match(await p.innerText("#pi-detail"),/公开名 · 旧版海星/);
+      assert.equal(await p.locator(".pi-entry").count(),1);
+      assert.equal(await p.locator(".pi-map").count(),0);
+      assert.doesNotMatch(await p.innerText("#insight-panel"),/本机关联|旧版海星 · 审核中|隔离测试 · 海星伙伴/);
       await click("本机档案");
       assert.equal(await p.locator(".pi-links button").count(),1);
       await click("幻兽学院");

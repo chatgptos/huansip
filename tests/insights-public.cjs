@@ -61,9 +61,10 @@ async function verify() {
     await page.waitForSelector("#pi-source .pi-number");
     const expected=[info.total,live,info.support,info.reservations].map(v=>v==null?"未提供":v.toLocaleString("zh-CN"));
     assert.deepEqual(await page.locator("#pi-source .pi-number strong").allTextContents(),expected);
-    assert.equal(await page.locator("#pi-detail select").count(),0);
+    assert.equal(await page.locator("#pi-detail .pi-map select").count(),0);
     const first=page.locator(".pi-entry strong").first();
-    const top=metric=>[...rows].sort((a,b)=>(b.values[metric]??-1)-(a.values[metric]??-1))[0].name;
+    const leader=metric=>[...rows].sort((a,b)=>(b.values[metric]??-1)-(a.values[metric]??-1))[0];
+    const top=metric=>leader(metric).name;
     assert.equal(await first.textContent(),top("support"));
     const snap=async(name,width,height)=>{
       await page.setViewportSize({width,height});
@@ -75,8 +76,8 @@ async function verify() {
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       if(output) await page.screenshot({path:path.join(output,name+".png")});
     };
-    const firstLive=rows.find(r=>r.name===top("support") && r.live && r.visibility==="published");
-    if(firstLive){
+    const firstLive=leader("support");
+    if(firstLive.live && firstLive.visibility==="published"){
       const detail=await page.innerText("#pi-detail");
       assert(detail.includes(firstLive.id) && detail.includes(firstLive.name));
       assert.deepEqual(await page.locator("#pi-detail .pi-number strong").allTextContents(),
@@ -106,6 +107,11 @@ async function verify() {
     await page.locator(".pi-entry").first().click();
     assert((await page.innerText("#pi-detail")).includes(top("support")));
     await snap("class-detail",1440,1030);
+    // Only report counts for explicitly requested public works. This lookup never claims ownership.
+    for(const name of process.argv.slice(3)){
+      const matches=rows.filter(r=>r.name===name);
+      console.log(JSON.stringify({name,matches:matches.length,online:matches.filter(r=>r.live && r.visibility==="published").length}));
+    }
     assert(calls.every(route=>/\/(collect|progress)$/.test(route)));
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify(info));

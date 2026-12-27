@@ -2,8 +2,23 @@
 const path=require("node:path");
 const root=process.env.S2_RELEASE_DIR || path.join(__dirname,"..");
 const {ClassSession}=require(path.join(root,"scripts/lib/class-session.cjs"));
-const {AcademyInsights}=require(path.join(root,"scripts/lib/insight-sources.cjs"));
+const {AcademyInsights,ClassPublicInsights}=require(path.join(root,"scripts/lib/insight-sources.cjs"));
 const assert=require("node:assert/strict");
+// Intercept the public list separately from the account, without a network fallback.
+const readPublic=async (url,options)=>{
+  assert.equal(url,"https://class.bjcwyuan.com/api/community-public/projects?page=1");
+  assert.equal(options.credentials,"omit");
+  const items=["公开名 · 山谷","公开名 · 旧版海星","隔离测试 · 草稿"].map((name,i)=>({
+    id:[1,2,8][i].toString().repeat(32),name,has_public_version:true,
+    live:true,visibility:"published",support_count:8,reservation_count:0,
+  }));
+  return {status:200,json:async()=>({page:1,pages:1,total:items.length,items})};
+};
+const collect=ClassPublicInsights.prototype.collect;
+ClassPublicInsights.prototype.collect=async function(progress) {
+  this.get=readPublic;
+  return collect.call(this,progress);
+};
 ClassSession.prototype.ready=function(){return !!this.testActive;};
 ClassSession.prototype.open=async function(){ this.testActive=true; return {opened:true}; };
 ClassSession.prototype.request=async function(route, method="GET"){

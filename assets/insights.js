@@ -13,10 +13,10 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   const note=text=>el("p",text,{class:"pi-muted"});
   const tabSize=8;
   let platform="local", selected=null, page=0, visible=false, session=0, busy=false;
-  let snapshots={}, timer;
+  let snapshots={}, timer, days=30;
   let statusFilter="all";
   const isPublic=()=>platform==="classPublic";
-  const request=(action,body={})=>api("/api/insights/v1/"+action,isPublic()?
+  const request=(action,body={},channel=platform)=>api("/api/insights/v1/"+action,channel==="classPublic"?
     {platform:"classroom",audience:"public"}:{platform,...body});
   const button=(text,fn,cls="secondary")=>{
     const b=el("button",text,{type:"button",class:cls});
@@ -48,7 +48,8 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   }
   function picture(p,row) {
     const a=p && art(p);
-    const remote=isPublic() && row.thumbnail;
+    // A thumbnail from an earlier edition must never stand in for a pending draft.
+    const remote=isPublic()?row.thumbnail:comparing() && comparison(row)==="live" && publicMatch(row).thumbnail;
     const img=el("img",null,{alt:(row.name||"宠物")+" 形象",referrerpolicy:"no-referrer",
       loading:"lazy",src:remote || (a?src(p,a):"/logo.svg")});
     img.addEventListener("error",()=>{img.src="/logo.svg";},{once:true});
@@ -91,17 +92,20 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   }
   function expire() {
     clearTimeout(timer);
+    // Reading a public listing must never extend the lifetime of private data.
+    const first=Math.min(Date.now(),...Object.values(snapshots).map(s=>Date.parse(s.at)));
     timer=setTimeout(()=>{
       session++;busy=false;forget();
       if(visible){choose("local");say("已清除本页的平台数据。需要时可重新读取。");}
-    },15*60*1000);
+    },Math.max(0,first+15*60*1000-Date.now()));
   }
-  async function action(kind,body={}) {
+  async function action(kind,body={},target=platform) {
     if(busy) return;
     const ticket=session;
     busy=true;
-    const active=platform, previous=snapshots[platform];
-    if(kind==="collect" && !isPublic()) delete snapshots[active];
+    const active=platform, previous=snapshots[target];
+    const readingPublic=target==="classPublic";
+    if(kind==="collect" && !readingPublic) delete snapshots[target];
     say(({open:"正在打开官方登录窗口…",collect:"正在读取平台数据…",link:"正在保存本机关联…",clear:"正在清除当前视图…"})[kind]);
     render();
     let polling=false;
@@ -109,38 +113,72 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       if(polling) return;
       polling=true;
       try {
-        const p=await request("progress");
+        const p=await request("progress",{},target);
         if(session===ticket && busy && active===platform && p.state==="reading" && p.total)
           say("正在读取 "+p.done+" / "+p.total+" 份作品");
       } catch {} finally {polling=false;}
     },1600);
     try {
-      const result=await request(kind,body);
+      const result=await request(kind,body,target);
       if(ticket!==session || !visible) return;
       if(kind==="collect"){
-        snapshots[active]=result;
-        page=0;selected=null;
-        $("search").value="";
+        snapshots[target]=result;
+        if(active===target) {
+          page=0;selected=null;statusFilter="all";
+          $("search").value="";
+        }
         expire();
-        const msg=isPublic()?(previous?.run===result.run?"一分钟内复用上次读数。":""):"已读取 "+result.rows.length+" 份作品，仅保留本机统计快照。";
+        const msg=readingPublic?(previous?.run===result.run?"一分钟内复用上次公开读数。":""):
+          "已读取 "+result.rows.length+" 份作品，仅保留本机统计快照。";
         say(result.feedbackError||msg,!!result.feedbackError);
       } else if(kind==="link"){
         const row=current().rows.find(x=>x.id===result.workId);
         row.localId=result.localId; row.link=result.link;
         say(row.localId?"已关联本机档案，平台作品未改动。":"已解除关联，原作品仍然保留。");
       } else if(kind==="clear"){
-        delete snapshots[active]; selected=null;
+        delete snapshots[target]; selected=null;statusFilter="all";
         say(isPublic()?"已清除本页公开榜。":isClass()?"已清除本页数据。原发布中心的登录窗口保持打开。":"已关闭学院登录窗口。");
       } else say("请在官方窗口完成登录，然后点击「读取数据」。");
     } catch(e) {
       if(ticket===session){
-        if(previous && e.code==="PET_DATA_429") snapshots[active]=previous;
-        say(e.message+(previous && isPublic()?" 仍显示上次完整读数。":""),true);
+        say(e.message+(previous && readingPublic?" 仍显示上次公开读数。":""),true);
       }
     } finally {
       clearInterval(monitor);
       if(ticket===session){busy=false;render();}
     }
+  }
+  const compareLabels={all:"全部",live:"当前版在架",other:"另有公开版",preview:"公开预览",
+    absent:"榜中未见",check:"需核对"};
+  const comparing=()=>platform==="classroom" && !!snapshots.classPublic && !!snapshots.classroom;
+  const publicMatch=row=>snapshots.classPublic.rows.find(pub=>pub.id===row.id);
+  function comparison(row) {
+    const pub=publicMatch(row);
+    if(!pub) return "absent";
+    if(pub.visibility!==row.visibility) return "check";
+    if(pub.visibility==="preview") return "preview";
+    if(!pub.live || row.live==null) return "check";
+    return row.live?"live":"other";
+  }
+  function statusChoices(rows,labels,check) {
+    const filters=div("pi-status");
+    const counts={all:rows.length};
+    for(const row of rows){
+      const key=check(row);
+      counts[key]=(counts[key]||0)+1;
+    }
+    if(!counts[statusFilter]) statusFilter="all";
+    for(const [key,label] of Object.entries(labels)) {
+      if(key!=="all" && !counts[key]) continue;
+      const tab=button(label+" "+count(counts[key]),()=>{
+        statusFilter=key; page=0; selected=null;
+        for(const other of filters.children) other.setAttribute("aria-pressed",String(tab===other));
+        list();
+      });
+      tab.setAttribute("aria-pressed",String(statusFilter===key));
+      filters.append(tab);
+    }
+    return filters;
   }
   function catalog(box,s) {
     const intro=div("pi-source"), copy=div("pi-copy"), controls=div("pi-controls");
@@ -151,23 +189,11 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
     intro.append(copy,controls);
     box.append(intro);
     if(!s) return;
-    const tally={all:s.rows.length,live:0,preview:0,check:0};
-    for(const row of s.rows) tally[publicState(row)]++;
     const total=key=>s.rows.every(r=>r.values[key]!=null)?
       s.rows.reduce((sum,row)=>sum+row.values[key],0):null;
-    const filters=div("pi-status");
-    for(const [key,label] of Object.entries(publicLabels)) {
-      if(key!=="all" && !tally[key] && key!==statusFilter) continue;
-      const tab=button(label+" "+count(tally[key]),()=>{
-        statusFilter=key; page=0; selected=null;
-        for(const other of filters.children) other.setAttribute("aria-pressed",String(tab===other));
-        list();
-      });
-      tab.setAttribute("aria-pressed",String(statusFilter===key));
-      filters.append(tab);
-    }
-    box.append(metricCards([["公开作品",tally.all],["已上架",tally.live],
-      ["作品爱心",total("support")],["作品预约",total("reservations")]]),filters);
+    box.append(metricCards([["公开作品",s.rows.length],["已上架",s.rows.filter(r=>publicState(r)==="live").length],
+      ["作品爱心",total("support")],["作品预约",total("reservations")]]),
+      statusChoices(s.rows,publicLabels,publicState));
   }
   function source() {
     const box=$("source"), s=current();
@@ -179,6 +205,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       note(s?"更新于 "+when(s.at):isClass()?"使用发布中心的登录窗口。只读取本人数据。":"在学院窗口登录后，按需读取喜欢数。"));
     controls.append(button("打开登录",()=>action("open")),
       button(s?"更新数据":"读取数据",()=>action("collect"),"primary"));
+    if(s?.contributor) controls.append(button("核对公开状态",()=>action("collect",{},"classPublic")));
     if(!isClass() && s?.admin)
       controls.append(button("读取反馈摘要",()=>action("collect",{withFeedback:true})));
     if(s || !isClass()) controls.append(button(isClass()?"清除显示":"关闭连接",()=>action("clear")));
@@ -190,6 +217,10 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
         details("作者贡献与统计口径",pairs([["教师爱心",count(c.teacher_hearts)],["家庭爱心",count(c.family_hearts)],
           ["作品预约",count(c.reservations)],["来源",s.contributor.source]]),
           note("爱心含作品与资源。意愿按成长和换装需求的点击合计，不能推算单宠使用量或领养人数。")));
+    }
+    if(comparing()) {
+      box.append(note("已按作品 ID 对照 "+when(snapshots.classPublic.at)+" 的公开榜。榜中未见的作品请到发布中心核对，无需重传。"),
+        statusChoices(s.rows,compareLabels,comparison));
     }
     if(s?.feedback) {
       const rows=div("pi-feedback");
@@ -215,20 +246,41 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   }
   function trend(row,key){
     const section=div("pi-trend");
-    const history=row.history.filter(pt=>Number.isFinite(pt.values[key])).slice(-14);
-    section.append(el("strong",metrics[key]+"变化"));
-    if(history.length<2) {section.append(note("至少需要两个不同日期的有效读数。"));return section;}
-    const values=history.map(pt=>pt.values[key]);
-    const max=Math.max(...values,1);
-    const bars=div("pi-bars");
-    for(const point of history) {
-      const bar=div("pi-column"),v=point.values[key];
-      bar.style.height=Math.max(1,Math.round(100*v/max))+"%";
-      bar.title=point.at.slice(0,10)+" · "+count(v);
-      bars.append(bar);
+    const controls=div("pi-range"), body=div("pi-range-body");
+    const indicator=el("select",null,{"aria-label":"趋势指标"});
+    for(const k of Object.keys(row.values)) indicator.append(el("option",metrics[k]+"变化",{value:k}));
+    indicator.value=key;
+    const range=el("select",null,{"aria-label":"趋势时间范围"});
+    for(const n of [7,30,90]) range.append(el("option","近 "+n+" 天",{value:String(n)}));
+    range.value=String(days);
+    function draw() {
+      days=Number(range.value);
+      const metric=indicator.value;
+      // The selected window ends on this feed's last read date, in UTC.
+      const start=Date.parse(current().at.slice(0,10))-(days-1)*86400000;
+      const history=row.history.filter(pt=>Date.parse(pt.at)>=start && Number.isFinite(pt.values[metric]));
+      body.replaceChildren();
+      if(history.length<2) {
+        body.append(note("至少需要两个不同日期的有效读数。"));
+        return;
+      }
+      const values=history.map(pt=>pt.values[metric]);
+      const max=Math.max(...values,1);
+      const bars=div("pi-bars");
+      for(const point of history) {
+        const bar=div("pi-column"),v=point.values[metric];
+        bar.style.height=Math.max(1,Math.round(100*v/max))+"%";
+        bar.title=point.at.slice(0,10)+" · "+count(v);
+        bars.append(bar);
+      }
+      const delta=values.at(-1)-values[0];
+      body.append(bars,note(history[0].at.slice(0,10)+" 至 "+history.at(-1).at.slice(0,10)+
+        " UTC · "+history.length+" 次采样 · 净变化 "+(delta>0?"+":"")+countAbs(delta)));
     }
-    const delta=values.at(-1)-values[0];
-    section.append(bars,note(history[0].at.slice(0,10)+" 至 "+history.at(-1).at.slice(0,10)+" UTC · 净变化 "+(delta>0?"+":"")+countAbs(delta)));
+    indicator.onchange=range.onchange=draw;
+    controls.append(indicator,range);
+    section.append(controls,body);
+    draw();
     return section;
   }
   function countAbs(n){return (n<0?"−":"")+count(Math.abs(n));}
@@ -271,7 +323,17 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
         const info=[["来源",names[platform]],["作品 ID",row.id],["平台版本",row.version||row.revision?.toString()],
           ["已关联",p?.name || "未关联"]];
         if(isClass()) info.push(["署名",row.author]);
+        if(comparing()) {
+          info.push(["公开核对",compareLabels[comparison(row)]]);
+          const match=publicMatch(row);
+          if(match) info.push(["公开名称",match.name]);
+        }
         dest.append(pairs(info));
+        if(comparing() && publicMatch(row)){
+          dest.append(button("查看公开版",()=>{
+            choose("classPublic");$("search").value=row.id;selected=row.id;list();focusDetail();
+          }));
+        }
         const mapper=div("pi-map");
         const select=el("select",null,{"aria-label":"关联的本机档案"});
         select.append(el("option","不关联",{value:""}),...projects().map(x=>el("option",x.name+" · "+x.id,{value:x.id})));
@@ -289,7 +351,7 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
   function list() {
     const q=$("search").value.toLowerCase().trim(), sort=$("sort").value;
     const rows=(local()?projects():current()?.rows||[]).filter(item=>
-      (!isPublic() || statusFilter==="all" || publicState(item)===statusFilter) &&
+      (statusFilter==="all" || (comparing()?comparison(item):publicState(item))===statusFilter) &&
       [item.name,item.id,item.author,item.edition].some(v=>v?.toLowerCase().includes(q)));
     if(sort==="name") rows.sort((a,b)=>a.name.localeCompare(b.name,"zh-CN"));
     if(sort==="versions") rows.sort((a,b)=>(b.publications?.length||0)-(a.publications?.length||0));
@@ -311,7 +373,9 @@ window.petInsightsPanel = function ({api, el, badge, art, src, projects, openPro
       },"pi-entry");
       item.setAttribute("aria-pressed",String(row.id===selected));
       const meta=div("pi-copy");
-      meta.append(el("strong",row.name),el("span",local()?[row.edition,series[row.series]].filter(Boolean).join(" · "):state(row)));
+      const sub=local()?[row.edition,series[row.series]].filter(Boolean).join(" · "):
+        comparing()?[stages[row.review],compareLabels[comparison(row)]].filter(Boolean).join(" · "):state(row);
+      meta.append(el("strong",row.name),el("span",sub));
       const amount=local()?(row.status==="published" && row.published?.mediaMode==="image-first" ?
         "图片已入库" : row.progress.completedSlots+" / "+row.progress.required+" 项"):
         Object.entries(row.values).map(([key,v])=>metrics[key]+" "+count(v)).join("  ·  ");
