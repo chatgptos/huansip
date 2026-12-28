@@ -63,10 +63,61 @@ class ClassOutfits {
     return {project:p.id,version:original,state,count,seal,name:p.name,source:patch?.source||"",
       reason:state==="blocked"?message:state==="rejected"?p.review_note||"":"",submission};
   }
+  // Read the account's existing inbox only on request. The row binding expires
+  // when the account, publisher, project or request changes. No local user copy.
+  async wishes(b,account) {
+    const a=account||await this.account(), page=b.page??1, filter=b.filter??"active";
+    required(a.creatorRequests===true,"当前 Class 还未开放心愿接续。已有投稿和本机制作可继续使用");
+    required(Number.isSafeInteger(page)&&page>=1&&page<=10000&&["active","reviewing","all"].includes(filter),"请重新选择进度和页码");
+    const result=await this.drafts.api.request("/developer/community/wishes?scope=author&page="+page+"&filter="+filter);
+    required(this.drafts.owner===a.owner&&result?.page===page&&Array.isArray(result.items)&&
+      result.items.length<=10&&typeof result.more==="boolean","请重新连接 Class 并读取心愿");
+    const items=result.items.map(row=>{
+      const key=row?.outfit_key;
+      required(isId(row?.id)&&isId(row.project_id)&&themes.has(key)&&Number.isSafeInteger(row.revision)&&
+        [row.name,row.theme,row.label,row.state,row.purpose].every(t=>typeof t==="string"&&t.length<=96),"Class 心愿信息不完整");
+      const base=row.booking?.base||null;
+      if(row.booking)required(isId(base),"原作预约版本无效");
+      const link=row.state==="making"&&row.visible===true ? {page,filter,project:row.project_id,
+        pin:digest([a.owner,a.outfits,row.project_id,row.id,row.revision,key,base,row.state,row.name])}:null;
+      return {name:row.name,theme:row.theme,purpose:row.purpose,state:row.state,label:row.label,key,
+        suffix:row.project_id.slice(-8),base,link,
+        deadline:row.state==="reserved"&&Number.isSafeInteger(row.booking?.start_by)?row.booking.start_by:null,
+        credit:typeof row.booking?.credit?.label==="string"?row.booking.credit.label.slice(0,48):""};
+    });
+    return {page,more:result.more&&page<10000,items,account:a.account};
+  }
+  async linked(b,a,name,key) {
+    const link=b.link;
+    required(isId(link?.project)&&hex(link.pin),"请从收到的心愿重新选择");
+    const fresh=await this.wishes(link,a);
+    const wish=fresh.items.find(w=>w.link&&w.link.pin===link.pin&&w.link.project===link.project);
+    required(wish&&wish.name===name&&(!key||wish.key===key),"账号、心愿进度或原作已变动，请刷新心愿后重新选择。本机作品已保留");
+    const p=await this.drafts.api.detail(wish.link.project);
+    const version=p?.draft?.outfit_patch?.base||p?.draft?.version_id;
+    required(this.drafts.owner===a.owner&&p?.name===name&&p.id===wish.link.project&&p.visibility==="published"&&
+      isId(version)&&(!wish.base||wish.base===version),"原作版本不一致，请回 Class 核对关联");
+    return {wish,p};
+  }
+  async pick(b) {
+    const src=this.wardrobe.source(b.projectId);
+    required(src.target==="classroom","请选择本机 Class 原作");
+    const a=await this.account();
+    const {wish,p}=await this.linked(b,a,src.name);
+    const patch=p.draft.outfit_patch;
+    required(patch ? patch.key===wish.key&&["draft","rejected"].includes(p.review_status)
+      : p.live&&p.review_status==="published"&&!Object.keys(p.draft.outfits?.[wish.key]||{}).length,
+      "原作有其他修订或该主题已在架，请先核对 Class 作品");
+    return {wish,account:a.account};
+  }
   async list(b){
     const l=localSet(this.wardrobe,b),a=await this.account(),items=[];
     const page=b.page??1;
     required(Number.isInteger(page)&&page>0&&page<=10000,"页码无效");
+    if(b.link){
+      const {p,wish}=await this.linked(b,a,l.name,l.key);
+      return {items:[this.view(l,p,a)],account:a.account,page:1,pages:1,name:l.name,wish};
+    }
     const result=await this.drafts.api.listForInsights(page);
     required(Array.isArray(result.items)&&result.items.length<=100,"请重新读取本人作品");
     for(const p of result.items)if(p.name===l.name&&p.has_public_version)items.push(this.view(l,p,a));
@@ -74,6 +125,10 @@ class ClassOutfits {
   }
   async dispatch(action,b){
     if(action==="outfitprogress")return {count:this.current?.seal===b.seal?this.current.count:null};
+    if(action==="outfitwishes"||action==="outfitpick"){
+      required(!this.drafts.batch.running&&!this.drafts.batch.pending,"请先等待当前批量任务结束");
+      return action==="outfitwishes"?this.wishes(b):this.pick(b);
+    }
     if(action==="outfitlist")return this.list(b);
     const drafts=this.drafts;
     required(!drafts.batch.running&&!drafts.batch.pending,"请先暂停批量上传");
@@ -82,7 +137,7 @@ class ClassOutfits {
       const l=localSet(this.wardrobe,b),a=await this.account();
       required(isId(b.project)&&hex(b.seal),"请先选择本人已上架的原作");
       const api=drafts.api,get=()=>api.detail(b.project);
-      const p=await get(),v=this.view(l,p,a);
+      const p=b.link?(await this.linked(b,a,l.name,l.key)).p:await get(),v=this.view(l,p,a);
       required(v.project===b.project&&v.seal===b.seal,"作品、登录或授权有变动，请刷新后核对");
       const post=(op,data)=>api.request(base+b.project+"/"+op,"POST",{...a.outfits,outfit_key:l.key,base_version:v.version,...data});
       const read=async()=>{

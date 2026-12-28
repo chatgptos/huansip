@@ -112,3 +112,37 @@ test("Class skin publication refuses local transfer previews and limited sets be
     await assert.rejects(adapter.list(b),/请选择/);
   }
 });
+
+test("Class wish chooser only reads an author's bound work and refuses stale or changed requests",async()=>{
+  const {ClassOutfits}=require("../scripts/lib/class-outfit.cjs");
+  const a={owner:"sandbox",account:"author",creatorRequests:true,outfits:{publisher_id:"b".repeat(32),publisher_revision:1}};
+  const item={id:"a".repeat(32),project_id:"c".repeat(32),name:"小云",theme:"星月魔法",outfit_key:"wizard",
+    revision:2,state:"making",visible:true,label:"制作中",purpose:"课堂奖励",booking:{base:"d".repeat(32)},private_data:"never copy"};
+  const p={name:item.name,id:item.project_id,draft:{version_id:item.booking.base},review_status:"published",live:true,visibility:"published"};
+  const calls=[];
+  const drafts={owner:a.owner,authorInfo:async()=>a,batch:{},api:{
+    request:async(route,method="GET")=>{
+      assert.equal(method,"GET");calls.push(route);return {page:1,more:false,items:[item]};
+    },
+    detail:async id=>{assert.equal(id,p.id);return p;}
+  }};
+  const src={name:item.name,target:"classroom"};
+  const adapter=new ClassOutfits({source:()=>src},drafts);
+  const view=await adapter.dispatch("outfitwishes",{});
+  assert(!JSON.stringify(view).includes("never copy"));
+  const link=view.items[0].link;
+  const pick=()=>adapter.dispatch("outfitpick",{projectId:"local",link});
+  assert.equal((await pick()).wish.key,"wizard");
+  assert.equal(calls[0],"/developer/community/wishes?scope=author&page=1&filter=active");
+  await assert.rejects(adapter.wishes({filter:"moderation"}),/进度和页码/);
+  await assert.rejects(adapter.wishes({page:0}),/进度和页码/);
+  await assert.rejects(adapter.linked({link},a,item.name,"bee"),/重新选择/);
+  await assert.rejects(adapter.pick({link:{...link,project:"1".repeat(32)}}),/重新选择/);
+  item.revision++;await assert.rejects(pick(),/重新选择/);item.revision--;
+  item.state="cancelled";await assert.rejects(pick(),/重新选择/);item.state="making";
+  a.outfits.publisher_revision++;await assert.rejects(pick(),/重新选择/);a.outfits.publisher_revision--;
+  p.draft.version_id="e".repeat(32);await assert.rejects(pick(),/版本不一致/);
+  a.creatorRequests=false;await assert.rejects(pick(),/未开放/);
+  a.creatorRequests=true;drafts.owner="other";await assert.rejects(pick(),/重新连接/);
+  drafts.owner=a.owner;drafts.batch.running=true;await assert.rejects(pick(),/批量/);
+});

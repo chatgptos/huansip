@@ -1,5 +1,7 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+**S4 · Class 作者心愿。** 原工作台 POST /api/skins/v1/outfitwishes、outfitpick 仅经本人工作台会话读取。前者使用原官方窗口 GET /api/developer/community/wishes 的 author 范围，分页 10 条，筛选 active、reviewing、all。后者凭所属工作区、发布授权版本、心愿及修订、项目和主题回读本人原作，只接续 visible 且 making 的请求。关联期间保存私稿、续传、送审复用旧接口，再查当前页和原作，数据改变时要求刷新。关闭工作区后重选。不开工、不接受协议、不自动送审。
+
 **S4 学院 · P3-01/03/06/07。** HSS_ACADEMY_CREATORS 默认关闭。主账号 POST /api/pet-production/creator/{home,mark,wish,cancel,projects}，管理员另有 queue 和 handle。心愿按 requestId 防重，处理带 revision，确认交付另核对已安装的原作、槽位和 edition。收藏、关注和心愿均不授权发布，不签发 AI 凭据。个人投稿与装扮版本仅按服务端账号索引回读，暂缺发表证据时不显示已上线。详细约束见学院 ops/P3-S4-ACADEMY-HANDOFF.md。
 
 **S4 · 预约 v1。** Class 原 wishes 接口复用 revision，预约同时绑定协议版本、作品版本及主题。授权仅限当前装扮在 Class 的心愿关联。作者、读者和审核者按角色投影，公开统计仅展示通过复核且仍能使用的成果。

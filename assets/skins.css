@@ -288,3 +288,20 @@ main:has(#skin-panel:not([hidden])) #notice:empty{display:none}
 .hs-ward-post progress{accent-color:#784eca;width:100%}
 .hs-ward-post summary{cursor:pointer}
 @media(max-width:520px){.hs-ward-post .ward-post-grid{gap:3px}.hs-ward-post .ward-post-grid figure{padding:2px}}
+
+.ward-tools .ward-wish-open{color:#635299;background:#f4f0ff;border:1px solid #dbd1f6}
+.ward-wish-binding:not([hidden]),.ward-wish-tools,.ward-wish-option{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.ward-wish-binding:not([hidden]){margin:0 0 14px;padding:12px 16px;background:#f5f2ff;border:1px solid #dcd6ef;border-radius:16px}
+.ward-wish-binding div{flex:1;min-width:180px}
+.ward-wish-binding small,.ward-wish-entry small{display:block;margin-top:5px;color:#69667a}
+.ward-dialog.ward-wishes{width:min(600px,calc(100% - 24px));overflow-wrap:anywhere}
+.ward-wishes .ward-wish-tools select{width:auto;max-width:100%}
+.ward-wish-list{display:grid;gap:12px;margin-top:14px}
+.ward-wish-entry{border:1px solid #e3dff2;border-radius:16px;background:#faf9ff;padding:15px}
+.ward-wish-tag{display:inline-flex;align-items:center;background:#e4f6ec;color:#246045;padding:5px 10px;border-radius:13px;font-size:13px;font-weight:650}
+.ward-wish-action{display:grid;justify-items:start;gap:10px;margin-top:12px}
+.ward-wish-option{width:100%;padding:9px;background:#fff;border:1px solid #e7e2f2;border-radius:12px}
+.ward-wish-option>span:nth-child(2){flex:1;min-width:72px;font-size:14px}
+.ward-wishes footer{flex-wrap:wrap;align-items:center}
+.ward-wish-blank{padding:18px;text-align:center}
+@media(max-width:550px){.ward-wish-binding div{flex-basis:100%}.ward-wish-entry{padding:12px}.ward-wish-option{gap:6px}.ward-wish-option button{font-size:13px;padding:8px 10px}}

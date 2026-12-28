@@ -94,11 +94,14 @@ def gather(commit, dependency):
             check(name not in files, "Duplicate dependency entry")
             files[name]=tar.extractfile(item).read()
     check(json.loads(files[module+"package.json"])["version"]==dep["version"] and module+"LICENSE" in files,"Bad dependency")
-    manifest={"channel":"S3-candidate","skins":1,"skinTransfer":1,"skinFitting":1,"skinAnchors":1,"classOutfits":1,"academyOutfits":1,"skinRestore":1,"petInsights":1,"version":package["version"],"commit":commit,
+    manifest={"channel":"S4-candidate" if b"classWishes:1" in files["scripts/studio.cjs"] else "S3-candidate","skins":1,"skinTransfer":1,"skinFitting":1,"skinAnchors":1,"classOutfits":1,"academyOutfits":1,"skinRestore":1,"petInsights":1,"version":package["version"],"commit":commit,
               "source":package["repository"]["url"],"branch":BRANCH, "launcher":ENTRY, "port":13121,
               "lockSha256":sha(files["package-lock.json"]),"playwrightCore":dep["version"],
               "node":package["engines"]["node"],"classDrafts":1,"academyPackage":1,
               "productionRelease":False,"workspaceIncluded":False}
+    if b"classWishes:1" in files["scripts/studio.cjs"]:
+        check(b"outfitwishes" in files["scripts/lib/class-outfit.cjs"] and b"outfitpick" in files["assets/skins.js"],"Missing Class wishes bridge")
+        manifest["classWishes"]=1
     if b"academyCheck:1" in files["scripts/studio.cjs"]:
         check("scripts/lib/academy-check.cjs" in files, "Missing local Academy preflight")
         manifest["academyCheck"]=1

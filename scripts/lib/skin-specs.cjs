@@ -26,7 +26,7 @@ const routes = {
   academy: {label:"幻兽学院", slots:stages, levelMap:defaultMap, videos,
     source:"五形态 · 10 级", note:"图片优先，动作沿用原作。独立套装须由学院开放对应位置。"},
   classroom: {label:"Class", slots:levels, levelMap:levels.map((_,i)=>i), videos:[],
-    source:"十级套装 · 10 级", note:"常规投稿为 10 张基础图和 10 张学院装。其他主题仅供本机试穿。"},
+    source:"十级套装 · 10 级", note:"原作需要 10 张基础图和 10 张学院装。已上架原作可按 Class 开放主题单独投稿十级装扮。"},
 };
 // Read-only comparison for an already adopted, currently active pet. These are
 // explicit examples, not a user's inventory or a permission to equip anything.

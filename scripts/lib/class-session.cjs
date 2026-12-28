@@ -74,6 +74,7 @@ class ClassSession {
       : null;
     return { owner: sha(JSON.stringify([origin, user.license?.workspace_id, user.id, account])),
       account, canCreate: self.can_create === true, projects: used, quota,
+      ...(outfits?{creatorRequests:self.creator_requests===true}:{}),
       ...(outfits && self.outfit_protocol === 1 && self.pet_publisher && !self.pet_publisher.code &&
         self.license_version === "community-gift-v1" && self.pet_publisher.workspace_id === user.license?.workspace_id ?
         {outfits:{publisher_id:self.pet_publisher.workspace_id,publisher_revision:self.pet_publisher.revision}} : {}),

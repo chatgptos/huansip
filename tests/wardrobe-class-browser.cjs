@@ -398,17 +398,63 @@ async function run(){
       await creator.close();
     }
     if(creatorFlow)await testWish();
-    await show();
     const d=page.locator(".wardrobe-post");
-    await click(d,"打开 Class 登录");
-    await click(d,"连接账号");
+    const inbox=page.getByRole("dialog",{name:"收到的 Class 心愿"});
+    async function pickWish(first){
+      await click(page,"收到的心愿");
+      if(first){
+        await click(inbox,"打开 Class 登录");
+        await click(inbox,"连接账号");
+      }
+      await inbox.getByText("龙猫 · 星月魔法").waitFor();
+      if(first){
+        await inbox.getByText("制作中",{exact:true}).waitFor();
+        await shot(page,"S4-Desk-01-Wishes");
+        await page.setViewportSize({width:390,height:844});
+        assert(await inbox.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await shot(page,"S4-Desk-02-Mobile");
+        await click(inbox,"另外导入一套");
+        const editor=page.getByRole("dialog",{name:/导入皮肤/});
+        await editor.waitFor();
+        assert.equal(await editor.locator('[name=type]').inputValue(),"wizard");
+        assert.equal(await editor.locator('[name=type]').isDisabled(),true);
+        await editor.locator('[name=name]').fill("星月节日新装");
+        await editor.locator('[name=author]').fill("本地演练");
+        await editor.locator('[name=note]').fill("隔离测试演练用图");
+        await editor.locator("input[multiple]").setInputFiles(Array.from({length:10},(_,i)=>
+          path.join(checkout,"public/local/outfit-supplements/chinchilla/wizard",(10-i)+".webp")));
+        await editor.getByText(/本次选中 10 张/).waitFor();
+        await click(editor,"保存到本机");
+        await editor.waitFor({state:"hidden"});
+        await page.locator(".ward-wish-binding").getByText("本机装扮 · 星月节日新装").waitFor();
+        assert.equal(slots.length,0);
+        await page.setViewportSize({width:1380,height:928});
+      }else{
+        const saved=inbox.locator(".ward-wish-option").filter({hasText:"星月节日新装"});
+        await click(saved,"接着制作");
+      }
+      await inbox.waitFor({state:"detached"});
+      await page.locator(".ward-wish-binding").getByText("龙猫 · 星月魔法").waitFor();
+      if(first)await shot(page,"S4-Desk-03-Linked");
+      await click(page,"Class 装扮投稿");
+      await d.getByText(/已关联心愿/).waitFor();
+    }
+    if(creatorFlow){
+      await page.goto(url+"/#view=skins&pet="+id);
+      await pickWish(true);
+    }else{
+      await show();
+      await click(d,"打开 Class 登录");
+      await click(d,"连接账号");
+    }
     await d.locator("textarea").fill("本机龙猫样例 · 仅用于隔离验收");
     await d.getByRole("checkbox").check();
     await shot(page,"01-Private");
     await click(d,"仅保存私人草稿");
     await d.getByText(/核对已保存的等级后继续/).waitFor();
     assert.deepEqual(slots,[0,1,2,3]);
-    await page.reload();await click(page,"Class 装扮投稿");
+    await page.reload();
+    if(creatorFlow)await pickWish(false);else await click(page,"Class 装扮投稿");
     await d.getByText(/私人草稿.*4 \/ 10/).waitFor();
     await d.getByRole("checkbox").check();
     await shot(page,"02-Resume");
@@ -446,6 +492,15 @@ async function run(){
     await modal.waitFor({state:"hidden"});
     await click(d,"刷新状态");await d.getByText(/已进入 Class 目录/).waitFor();
     await shot(page,"07-LiveLocal");
+    if(creatorFlow){
+      await click(d,"关闭");
+      await click(page,"收到的心愿");
+      await inbox.getByLabel("心愿进度").selectOption("all");
+      await inbox.getByText("已上架",{exact:true}).waitFor();
+      assert.equal(await inbox.getByRole("button",{name:"接着制作"}).count(),0);
+      await shot(page,"S4-Desk-04-Delivered");
+      await click(inbox,"关闭");
+    }
     if(creatorFlow){
       await click(wishes,"刷新进度");
       await wishes.getByText("已上架",{exact:true}).waitFor();

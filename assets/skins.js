@@ -24,8 +24,9 @@ window.skinPanel=function({api,el,src,projects,openProject}){
   let legacy=false,cycle,pose=1;
   const step=()=>fishing()?pose:level;
   let pid,pack,data,choice,rev,level=10,serial=0,base=false,dark=false,film,working=false;
-  let pet,active=false;
+  let pet,active=false,selectedWish=null;
   function select(p,external=false){
+    selectedWish=null;
     if(external){
       pack={id:"pack:"+p.digest,name:p.fields.name,target:"classroom",external:true,
         assets:p.rows.map(r=>({slot:r.slot,url:"data:image/"+r.format+";base64,"+r.base64}))};
@@ -46,6 +47,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
   function hide(){
     if(!active)return;
     active=false;
+    selectedWish=null;
     serial++;
     stop();
     root.querySelector("dialog[open]")?.close();
@@ -126,6 +128,10 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     top.lastChild.disabled=false;
 
     receive.disabled=false;
+    if(isClass()){
+      top.insertBefore(button("收到的心愿",wishInbox,"ward-wish-open"),receive);
+      root.append(node("div","ward-wish-binding"));paintWish();
+    }
     const main=box('<div class="ward-list"></div><div class="ward-fit"></div><div class="ward-info"></div>');
     main.className="ward-main";
     root.append(main);
@@ -142,6 +148,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     if(!active||ticket!==serial)return;
     data=result;
     choose(id,revisionNumber);
+    paintWish();
     feedback(msg);
   }
   function paint(){
@@ -837,8 +844,122 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     }
     prepare();
   }
+  // An inbox selection is temporary. It only narrows the existing editor and
+  // posting dialog, and never claims a wish or grants upload permission.
+  function currentWish(v){
+    return selectedWish?.local===pid&&selectedWish.key===v.type&&selectedWish.variantId===v.id?selectedWish:null;
+  }
+  function paintWish(){
+    const bar=$(".ward-wish-binding");
+    if(!bar)return;
+    bar.replaceChildren();
+    const row=selectedWish;
+    bar.hidden=!row||row.local!==pid;
+    if(bar.hidden)return;
+    const info=node("div","");
+    info.append(node("b","",row.name+" · "+row.theme),node("small","",row.purpose+"　·　Class 原作尾号 "+row.suffix));
+    const current=data.variants.find(v=>v.id===row.variantId);
+    if(current)info.append(node("small","","本机装扮 · "+current.name));
+    bar.append(info,button("回到装扮",()=>{if(current)choose(current.id,current.versions.at(-1).revision);}),button("退出接续",()=>{
+      selectedWish=null;paintWish();feedback("已退出本次接续。本机作品与 Class 心愿均保留。");
+    },"ward-link"));
+  }
+  function wishInbox(){
+    stop();
+    const stamp=serial,dialog=el("dialog",null,{class:"ward-dialog ward-wishes","aria-label":"收到的 Class 心愿"});
+    const head=node("header",""),panel=node("div","ward-wish-list"),nav=node("footer","");
+    const status=node("p","ward-status"),account=node("strong","ward-wish-account");
+    status.setAttribute("role","status");
+    const filters=el("select",null,{"aria-label":"心愿进度"});
+    for(const [id,title] of [["active","待回应和制作中"],["reviewing","审核中"],["all","全部进度"]])filters.append(option(id,title));
+    head.append(node("h2","","收到的 Class 心愿"),button("关闭",()=>dialog.close()));
+    const tools=node("div","ward-wish-tools");
+    tools.append(account,filters);
+    dialog.append(head,tools,panel,status,nav);
+    root.append(dialog);dialog.showModal();
+    dialog.onclose=()=>dialog.remove();
+    let busy=false,current=1;
+    const here=()=>active&&stamp===serial&&dialog.open;
+    const act=async work=>{
+      if(busy||!here())return;
+      busy=true;panel.inert=nav.inert=filters.disabled=true;
+      status.textContent="正在核对本人心愿…";status.classList.remove("ward-error");
+      try{await work();}catch(e){
+        status.textContent=e.message;status.classList.add("ward-error");
+      }finally{busy=false;panel.inert=nav.inert=filters.disabled=false;}
+    };
+    function next(n){return act(()=>load(n));}
+    filters.onchange=()=>next(1);
+    function reconnect(){
+      panel.replaceChildren();account.textContent="Class 创作者";
+      nav.replaceChildren(button("打开 Class 登录",()=>act(async()=>{
+        await api("/api/classroom/login",{});
+        status.textContent="完成登录后，在这里连接账号。";
+      })),button("连接账号",()=>act(async()=>{
+        await api("/api/classroom/connect",{});await load(1);
+      }),"primary"),button("重新读取",()=>next(current)));
+    }
+    async function selectWish(item,v){
+      const result=await call("outfitpick",{link:item.link});
+      if(!here())return;
+      const wish={...result.wish,local:pid};
+      dialog.close();
+      if(v) {
+        selectedWish={...wish,variantId:v.id};paintWish();
+        choose(v.id,v.versions.at(-1).revision);
+        feedback("已选中「"+v.name+"」。请检查图片，完成后点「Class 装扮投稿」。");
+      } else editor(false,false,wish);
+    }
+    function entry(item){
+      const row=node("article","ward-wish-entry");
+      const heading=node("div","ward-wish-tools");
+      heading.append(node("b","",item.name+" · "+item.theme),node("span","ward-wish-tag",item.label));
+      row.append(heading,node("small","",item.purpose+" · 原作尾号 "+item.suffix));
+      if(item.deadline)row.append(node("p","","请在 "+new Date(item.deadline*1000).toLocaleDateString("zh-CN")+" 前到 Class 开工。"));
+      if(item.credit)row.append(node("p","","贡献记录 · "+item.credit));
+      if(item.link&&item.name===pet.name){
+        const existing=data.variants.filter(v=>v.type===item.key&&!v.versions.some(r=>r.imported));
+        const actions=node("div","ward-wish-action");
+        for(const v of existing){
+          const r=v.versions.at(-1);
+          const name=v.name+" · "+Object.keys(r.assets).length+"/10";
+          const open=button("接着制作",()=>act(()=>selectWish(item,v)),"primary");
+          const pair=node("div","ward-wish-option"),preview=node("span","ward-thumb");
+          const a=r.assets["academy-10"]||Object.values(r.assets).at(-1);
+          if(a)preview.append(image(skinUrl(a),""));
+          pair.append(preview,node("span","",name),open);actions.append(pair);
+        }
+        actions.append(button(existing.length?"另外导入一套":"导入这套装扮",()=>act(()=>selectWish(item)),existing.length?"secondary":"primary"));
+        row.append(actions);
+      }else if(item.link){
+        row.append(node("p","","请先在皮肤中心选择本机「"+item.name+"」，再来接续。"));
+      }else if(["open","reserved","claimed"].includes(item.state)){
+        row.append(node("p","","在 Class 开发者中心确认开工并关联后，即可回到这里制作。"));
+      }
+      return row;
+    }
+    async function load(page){
+      let result;
+      try{result=await call("outfitwishes",{page,filter:filters.value});}
+      catch(e){reconnect();throw e;}
+      if(!here())return;
+      current=result.page;
+      account.textContent=result.account+" · 本机选中「"+pet.name+"」";
+      panel.replaceChildren(...result.items.map(entry));
+      if(!result.items.length)panel.append(node("p","ward-wish-blank","这一页暂无符合条件的心愿。"));
+      nav.replaceChildren();
+      if(current>1)nav.append(button("上一页",()=>next(current-1)));
+      nav.append(node("small","","第 "+current+" 页"),button("刷新心愿",()=>next(current)));
+      if(result.more)nav.append(button("下一页",()=>next(current+1)));
+      status.textContent="只读取本人进度。选择装扮后先在本机制作，投稿时单独确认。";
+    }
+    next(1);
+  }
   function classOutfit(v,r){
+    const request=currentWish(v);
+    if(selectedWish&&!request)throw Error("请先返回已接续的装扮，或退出接续后再选择其他投稿。");
     const args={id:v.id,revision:r.revision},stamp=serial;
+    if(request)args.link=request.link;
     const dialog=el("dialog",null,{class:"ward-dialog wardrobe-post","aria-label":"Class 装扮投稿"});
     const close=button("关闭",()=>dialog.close());
     const panel=node("div","ward-post-fields"),status=node("p","ward-status"),actions=node("footer","");
@@ -886,6 +1007,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
         page=result.page;
         const owner=node("div","ward-post-user");
         owner.append(node("b","","Class · "+result.account),node("span","","第 "+page+" / "+result.pages+" 页"));
+        if(result.wish)owner.append(node("strong","ward-wish-tag",result.wish.purpose+" · 已关联心愿"));
         const choose=el("select",null,{"aria-label":"本人已上架作品"});
         const group=node("div","ward-post-target");
         panel.replaceChildren(owner,group);
@@ -957,7 +1079,9 @@ window.skinPanel=function({api,el,src,projects,openProject}){
             actions.append(command("确认送审",async()=>{
               if(!adult.checked||!accept.checked)return note("请本人确认年龄及教学许可。",true);
               note("正在送审并回读投稿编号…");
-              show(await call("outfitsubmit",{...body,adult:true,licence:true}));
+              const sent=await call("outfitsubmit",{...body,adult:true,licence:true});
+              if(request){delete args.link;selectedWish=null;paintWish();owner.querySelector(".ward-wish-tag")?.remove();}
+              show(sent);
             },"primary"));
           }
           if(["draft","rejected"].includes(item.state)){
@@ -1072,7 +1196,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     const key=spec.slots[Number(match[1])-1].key;
     if(!match[2]||key===match[2])return key;
   }
-  function editor(extend,fish=false){
+  function editor(extend,fish=false,wish=null){
     const original=extend?variant():null,prior=original?.versions.at(-1),spec=fish?data.spec.fishing:shape(original);
     const pending=new Map(),urls=new Map();
     const m=modal((extend?"补图与另存 · ":"导入皮肤 · ")+pet.name,"保存到本机",async values=>{
@@ -1081,15 +1205,16 @@ window.skinPanel=function({api,el,src,projects,openProject}){
       for(const [slot,file] of pending){
         rows.push({slot,format:file.name.split(".").pop().toLowerCase(),base64:await fileData(file)});
       }
-      const saved=await call("save",{...values,id:original?.id,revision:prior?.revision||0,type:original?.type||values.type,
+      const saved=await call("save",{...values,id:original?.id,revision:prior?.revision||0,type:original?.type||wish?.key||values.type,
         target:spec.target,rows,rights:"local-preview"});
+      if(wish && active && wish.local===pid)selectedWish={...wish,variantId:saved.id};
       return {...saved,msg:saved.reused?"素材未变，已保留原版本":"已保存 R"+saved.revision+(saved.missing.length?" · 还需 "+saved.missing.length+" 张":" · 形态已齐全")};
     });
     m.dialog.addEventListener("close",()=>{for(const url of urls.values())URL.revokeObjectURL(url);});
     const {fields,form,status}=m;
     if(original)fields.append(node("strong","",original.name+" · 从 R"+prior.revision+" 补制，旧版本保留"));
     else{
-      if(data.linkable.length&&!fish){
+      if(data.linkable.length&&!fish&&!wish){
         const linked=box('<label>皮肤档案<select name="linkId"><option value="">新建独立皮肤</option></select></label>');
         for(const family of data.linkable)linked.querySelector("select").append(option(family.id,"关联另一站 · "+family.pet+" / "+family.name+" / "+family.author));
         fields.append(linked);
@@ -1100,6 +1225,12 @@ window.skinPanel=function({api,el,src,projects,openProject}){
       const controls=form.elements;
       for(const cat of spec.categories)controls.category.append(option(cat,cat));
       for(const type of spec.types)controls.type.append(option(type.id,type.name));
+      if(wish){
+        controls.type.value=wish.key;controls.type.disabled=true;
+        controls.name.value=data.variants.some(v=>v.name===wish.theme)?"":wish.theme;
+        controls.category.value="定制";
+        fields.prepend(node("strong","ward-wish-tag",wish.purpose+" · Class 原作尾号 "+wish.suffix));
+      }
       if(controls.linkId)controls.linkId.onchange=()=>{
         const picked=data.linkable.find(o=>o.id===controls.linkId.value);
         for(const key of ["name","author","category"]){
