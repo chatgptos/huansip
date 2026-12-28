@@ -156,7 +156,8 @@ async function run(){
     function request(...args){
       return queue=queue.then(async()=>{proc.stdin.write(JSON.stringify(args)+"\n");return next();});
     }
-    browser=await chromium.launch({channel:"msedge",headless:true});
+    const channel=process.env.CLASS_TEST_BROWSER==="chrome"?"chrome":"msedge";
+    browser=await chromium.launch({channel,headless:true});
     const site="https://class.bjcwyuan.com";
     async function siteWindow(who){
       const tab=await browser.newPage({viewport:{width:1340,height:880},serviceWorkers:"block"});
@@ -223,6 +224,7 @@ async function run(){
     const creatorFlow=process.env.COMMUNITY_CREATOR_REQUESTS==="1";
     let wishes;
     const profileFlow=creatorFlow&&process.env.COMMUNITY_CREATOR_PROFILES==="1";
+    const bookingFlow=creatorFlow&&process.env.COMMUNITY_CREATOR_BOOKINGS==="1";
     async function testProfile(){
       const edit=()=>click(creator,"编辑作者名片");
       await edit();
@@ -365,7 +367,26 @@ async function run(){
       if(process.env.COMMUNITY_CREATOR_SOCIAL==="1")await testSocial();
       await creator.getByText("收到的皮肤心愿").click();
       const box=creator.locator(".wish-panel");
-      await click(box,"认领心愿");
+      if(bookingFlow){
+        const consent=box.getByRole("checkbox",{name:"我已阅读，并同意本次预约约定"});
+        assert.equal(await consent.isChecked(),false);
+        await click(box,"确认预约");
+        await box.getByText(/请先阅读并勾选/).waitFor();
+        await box.getByLabel("开工期限").selectOption("7");
+        await consent.check();
+        await box.getByText(/请先阅读并勾选/).waitFor({state:"hidden"});
+        await creator.setViewportSize({width:390,height:844});
+        assert.ok(await box.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await box.screenshot({path:path.join(shots,"Booking-01-Plan.png")});
+        await click(box,"确认预约");
+        await box.getByText(/前开工/).waitFor();
+        await creator.setViewportSize({width:1340,height:880});
+        await click(wishes,"刷新进度");
+        await wishes.getByText("作者已预约",{exact:true}).waitFor();
+        await wishes.getByText(/约定在.+前开工/).waitFor();
+        await wishes.getByText(/约定在.+前开工/).evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+        await shot(reader,"Booking-02-Reader");
+      }else await click(box,"认领心愿");
       await shot(creator,"S4-02-Creator");
       creator.once("dialog",dialog=>dialog.accept());
       await click(box,"开始制作并关联");
@@ -428,6 +449,27 @@ async function run(){
     if(creatorFlow){
       await click(wishes,"刷新进度");
       await wishes.getByText("已上架",{exact:true}).waitFor();
+      if(bookingFlow){
+        const board=admin.locator(".wish-panel");
+        await board.getByLabel("筛选心愿").selectOption("unverified");
+        await board.getByText("待复核",{exact:true}).waitFor();
+        await board.getByText("查看预约约定与记录",{exact:true}).click();
+        await board.getByText(/投稿回执 /).waitFor();
+        assert.ok(await board.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await board.screenshot({path:path.join(shots,"Booking-03-MobileReview.png")});
+        await admin.setViewportSize({width:1340,height:880});
+        await board.screenshot({path:path.join(shots,"Booking-04-Review.png")});
+        await click(board,"退回贡献");
+        await board.getByText("请选择需要核对的原因。",{exact:true}).waitFor();
+        admin.once("dialog",d=>d.accept());
+        await click(board,"确认贡献");
+        await board.getByText("贡献已确认",{exact:true}).waitFor();
+        await board.getByLabel("筛选心愿").selectOption("verified");
+        await board.getByText("贡献已确认",{exact:true}).waitFor();
+        await click(wishes,"刷新进度");
+        if(profileFlow)await wishes.getByText("已有 1 份心愿成果通过贡献复核",{exact:true}).waitFor();
+        console.log("Class S4 author booking, reader deadline and independent credit review OK");
+      }
       if(profileFlow){
         await wishes.getByText("春日画室",{exact:true}).waitFor();
         await wishes.getByText("作品动态",{exact:true}).click();
@@ -482,7 +524,7 @@ async function run(){
     await checkClassroom({browser,request,shots,checkout,seed,errors});
     assert.deepEqual(await request("owner","GET","done",null),{ok:true});
     assert.equal(slots.length,10);assert.deepEqual(errors,[]);
-    console.log("LOCAL ONLY · Edge → PHP/MySQL → review → claim → equip → restore; 4+6 slots, one project, no duplicates");
+    console.log("LOCAL ONLY · "+channel+" → PHP/MySQL → review → claim → equip → restore; 4+6 slots, one project, no duplicates");
   }catch(e){
     for(const p of [page,admin,reader,creator].filter(p=>p&&!p.isClosed()))console.error((await p.locator("body").innerText()).slice(-98));
     console.error(errors,proc.exitCode);

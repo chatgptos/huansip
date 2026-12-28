@@ -1,5 +1,7 @@
 # CREATURE WORKSHOP · 双机交接
 
+**2026-12-28 · S4 Class 接手。** codex/class-p3-s4-creator / 608c06cf3c0331e5acf463c1be803fd5af51897c。CLI 按该分支 docs/P3-S4-CREATOR-HANDOFF.md 核查心愿、名片、互动及预约补充表，默认均关闭。开启预约后旧页面须刷新，旧认领可继续。未部署，未改权益。制造机仍用 0.7.0-rc.5。接下来沿学院 codex/hss-p3-s3-outfit-052 / c52eda5 现有发布中心处理学院入口。
+
 **2026-12-28 · S4 互动。** Class codex/class-p3-s4-creator / a60ed4e227094a54773bbfe10aeb4ac834a73182。交给 CLI 按 docs/P3-S4-CREATOR-HANDOFF.md 处理增量表和默认关闭的 COMMUNITY_CREATOR_SOCIAL。制造机仍 0.7.0-rc.5，原有应用不动。
 
 **2026-12-28 · S4 接手。** Class codex/class-p3-s4-creator / c7831abcb7144ce4c8c95389f03562ad135ef339，含 7420895。CLI 按 Class docs/P3-S4-CREATOR-HANDOFF.md 核新表和默认关闭的开关。制造机仍用 0.7.0-rc.5。下一组优先在现有创作者小屋实现关注、收藏、反馈及举报屏蔽，保护儿童隐私，沿用现有客户端。
