@@ -13,7 +13,9 @@ while($line=fgets(STDIN)){
     );
     $wish=$who==='ordinary'&&getenv('COMMUNITY_CREATOR_REQUESTS')==='1'&&in_array($verb,['GET','POST'],true)&&
         preg_match('~^(?:creators/[0-9a-f]{32}|wishes(?:/[0-9a-f]{32})?)$~D',parse_url($path,PHP_URL_PATH));
-    if(!$guest&&!$wish&&!in_array($who,['owner','admin'],true))exit(3);
+    $support=$who==='ordinary'&&getenv('COMMUNITY_CREATOR_REQUESTS')==='1'&&in_array($verb,['POST','DELETE'],true)&&
+        preg_match('~^/community-support/[0-9a-f]{32}$~D',$path);
+    if(!$guest&&!$wish&&!$support&&!in_array($who,['owner','admin'],true))exit(3);
     if($path==='done'){
         checkEquipped();
         ensure((int)$db->query('SELECT COUNT(*) FROM community_assets')->fetchColumn()===30,'unexpected asset count');
@@ -22,12 +24,12 @@ while($line=fgets(STDIN)){
         break;
     }
     try {
-        if($guest){
+        if($guest||$support){
             $GLOBALS['platform_workspace']=$accounts['ordinary'];
             session_id('fixture-ordinary');
             $_SESSION=['signed_in'=>true,'account_key'=>'owner','expires'=>time()+3600,'workspace_id'=>$accounts['ordinary']['id']];
             parse_str(parse_url($path,PHP_URL_QUERY)??'',$_GET);
-            $response=$api->dispatch('GET',explode('?',$path)[0],new stdClass());
+            $response=$api->dispatch($verb,explode('?',$path)[0],new stdClass());
         }else $response=callPet($who,$verb,$path,$args??[]);
         if($response instanceof LocalImageResponse)$response=['image'=>base64_encode($response->bytes)];
         $result=['status'=>200,'data'=>$response];

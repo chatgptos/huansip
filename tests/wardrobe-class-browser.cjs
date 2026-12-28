@@ -174,6 +174,10 @@ async function run(){
         if(who==="ordinary"){
           if(key==="/pet-skin-library-style"||key==="/pet-skin-library-script")
             return route.fulfill({path:path.join(checkout,"public/local/pet-skin-library."+(key.endsWith("style")?"css":"js"))});
+          if(key==="/community-support/"+seed.id){
+            const res=await request("ordinary",req.method(),key,null);
+            return route.fulfill({status:res.status,json:res.data});
+          }
           if(key==="/pet-skins"||key.startsWith("/community-public/projects/")){
             const res=await request("ordinary","GET",key+u.search,null);
             if(res.data.image)return route.fulfill({contentType:"image/webp",body:Buffer.from(res.data.image,"base64")});
@@ -228,6 +232,14 @@ async function run(){
       await click(reader,"学长皮肤");
       await reader.getByRole("button",{name:/查看创作者/}).first().click();
       wishes=reader.getByRole("dialog",{name:"创作者与皮肤心愿"});
+      await click(wishes,"♡ 送爱心");
+      await wishes.getByText(/· 1 颗爱心/).waitFor();
+      await click(wishes,"刷新进度");
+      await wishes.locator('button[aria-pressed="true"]').waitFor();
+      const profile=await request("owner","GET","creators/"+seed.id,null);
+      assert.equal(profile.data.work.support,1);assert.equal(profile.data.work.supported,false);
+      await click(wishes,"♥ 已支持");
+      await wishes.getByText(/· 0 颗爱心/).waitFor();
       await wishes.getByLabel("想要的装扮").selectOption("wizard");
       await wishes.getByLabel("用在什么场合").selectOption("festival");
       await wishes.locator("img").evaluate(img=>img.decode());
