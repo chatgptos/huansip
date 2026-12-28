@@ -171,6 +171,11 @@ async function run(){
         if(file)return route.fulfill({path:path.join(hub,file)});
         if(key==="/auth/me")return route.fulfill({json:{user:{id:1,login_username:"本地演练",is_platform_admin:who==="admin",license:{workspace_id:seed.workspace}}}});
         if(key==="/platform-admin/developers")return route.fulfill({json:{items:[],page:1,pages:1}});
+        if(key.startsWith("/community-public/projects/")){
+          const res=await request("ordinary","GET",key+u.search,null);
+          if(res.data.image)return route.fulfill({contentType:"image/webp",body:Buffer.from(res.data.image,"base64")});
+          return route.fulfill({status:res.status,json:res.data});
+        }
         if(who==="ordinary"){
           if(key==="/pet-skin-library-style"||key==="/pet-skin-library-script")
             return route.fulfill({path:path.join(checkout,"public/local/pet-skin-library."+(key.endsWith("style")?"css":"js"))});
@@ -178,7 +183,7 @@ async function run(){
             const res=await request("ordinary",req.method(),key,null);
             return route.fulfill({status:res.status,json:res.data});
           }
-          if(key==="/pet-skins"||key.startsWith("/community-public/projects/")){
+          if(key==="/pet-skins"){
             const res=await request("ordinary","GET",key+u.search,null);
             if(res.data.image)return route.fulfill({contentType:"image/webp",body:Buffer.from(res.data.image,"base64")});
             return route.fulfill({status:res.status,json:res.data});
@@ -217,6 +222,62 @@ async function run(){
     };
     const creatorFlow=process.env.COMMUNITY_CREATOR_REQUESTS==="1";
     let wishes;
+    const profileFlow=creatorFlow&&process.env.COMMUNITY_CREATOR_PROFILES==="1";
+    async function testProfile(){
+      const edit=()=>click(creator,"编辑作者名片");
+      await edit();
+      const form=creator.locator("#work-dialog");
+      await form.getByLabel("公开昵称").fill("春日画室");
+      await form.getByLabel("创作简介").fill("把自然里的小惊喜，画成陪伴你成长的伙伴。");
+      await form.getByLabel(/创作方式/).selectOption("assisted");
+      await click(form,"等级 5");
+      await click(form,"动物伙伴");
+      await click(form,"装扮设计");
+      await click(form,"保存名片草稿");
+      await form.getByText(/草稿已保存/).waitFor();
+      await click(form,"关闭");
+      await edit();
+      assert.equal(await form.getByLabel("公开昵称").inputValue(),"春日画室");
+      await click(form,"名片送审");
+      await form.getByText(/请先确认头像/).waitFor();
+      await form.getByRole("checkbox").check();
+      await form.locator("img").evaluateAll(els=>Promise.all(els.map(e=>{e.loading="eager";return e.decode();})));
+      const submitPoint=await form.getByRole("button",{name:"名片送审"}).boundingBox();
+      assert.ok(submitPoint.y>0&&submitPoint.y+submitPoint.height<creator.viewportSize().height);
+      await shot(creator,"Profile-01-Editor");
+      await creator.setViewportSize({width:390,height:844});
+      assert.ok(await form.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await form.locator(".byline-demo").scrollIntoViewIfNeeded();
+      await shot(creator,"Profile-02-Mobile");
+      await click(form,"名片送审");
+      await form.getByText(/名片已送审/).waitFor();
+      await click(form,"关闭");
+      await creator.setViewportSize({width:1340,height:880});
+      const publicView=await request("ordinary","GET","creators/"+seed.id,null);
+      assert.equal(publicView.data.profile,null);
+      const judge=await siteWindow("admin");
+      await judge.goto(site+"/api/developer-hub#review");
+      await judge.getByText("创作者名片审核",{exact:true}).click();
+      const board=judge.locator(".byline-moderation");
+      await board.locator(".byline-preview img").evaluate(e=>{e.loading="eager";return e.decode();});
+      await board.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+      await board.screenshot({path:path.join(shots,"Profile-03-Review.png")});
+      await judge.setViewportSize({width:390,height:844});
+      assert.ok(await board.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      judge.once("dialog",d=>d.accept());
+      await click(board,"通过并公开名片");
+      await board.getByText("春日画室 · 已公开").waitFor();
+      await judge.close();
+      await click(wishes,"刷新进度");
+      await wishes.getByText("春日画室",{exact:true}).waitFor();
+      await wishes.locator(".creator-nameplate img").evaluate(el=>el.decode());
+      await wishes.getByText("作品动态",{exact:true}).click();
+      await wishes.getByText(/版本上架/).waitFor();
+      await wishes.evaluate(el=>{el.scrollTop=0;});
+      assert.ok(await wishes.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await shot(reader,"Profile-04-Public");
+      console.log("Class profile: private draft, consent, admin approval, public reader and verified activity OK");
+    }
     async function testWish(){
       reader=await siteWindow("ordinary");
       await reader.goto(site+"/#/settings?section=pet-skins");
@@ -249,6 +310,7 @@ async function run(){
       await wishes.getByText("等作者回应").waitFor();
       creator=await siteWindow("owner");
       await creator.goto(site+"/api/developer-hub#works");
+      if(profileFlow)await testProfile();
       await creator.getByText("收到的皮肤心愿").click();
       const box=creator.locator(".wish-panel");
       await click(box,"认领心愿");
@@ -314,6 +376,13 @@ async function run(){
     if(creatorFlow){
       await click(wishes,"刷新进度");
       await wishes.getByText("已上架",{exact:true}).waitFor();
+      if(profileFlow){
+        await wishes.getByText("春日画室",{exact:true}).waitFor();
+        await wishes.getByText("作品动态",{exact:true}).click();
+        await wishes.getByText(/可试穿 · 星际|可试穿 · 星月魔法/).waitFor();
+        await wishes.evaluate(el=>{el.scrollTop=0;});
+        await shot(reader,"Profile-05-Activity");
+      }
       await shot(reader,"S4-04-Delivered");
       // Returning reader can get there without remembering the original card.
       await click(wishes,"关闭");

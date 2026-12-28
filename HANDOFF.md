@@ -1,5 +1,7 @@
 # CREATURE WORKSHOP · 双机交接
 
+**S4 · Class codex/class-p3-s4-creator / 7420895da3959d2b93a024cc023c6ca8da32f493。** CLI 合并申请参照 Class docs/P3-S4-CREATOR-HANDOFF.md，新增独立名片表和默认关闭的 COMMUNITY_CREATOR_PROFILES。使用既有 COMMUNITY_CREATOR_REQUESTS，不影响原版投稿。测试桥在隔离机增加名片开关。制造机仍用 0.7.0-rc.5。
+
 **2026-12-28 · S4 最新。** Class 功能分支 codex/class-p3-s4-creator / 6f0ab95ae0c311ab41bc0f5fcfafec595f99927b，包含 331cdb7、23a3741。发布接手见 Class docs/P3-S4-CREATOR-HANDOFF.md。客户端继续使用 0.7.0-rc.5，测试桥按开关启用 S4，未动日常进程。CLI 合并后方可按授权灰度。下一开发项为补齐作者可管理资料、身份与公开动态，沿用审核与隐私规则，不猜测实名或 AI 身份。
 
 **S4 · Class 已推送 23a3741f928ad1db19d5ab1f12785447377738cf，分支 codex/class-p3-s4-creator。** 基于 2005be4，含 331cdb7。接手按 Class docs/P3-S4-CREATOR-HANDOFF.md，使用最新补充表。生产部署仍由 CLI 负责。复用制造机 0.7.0-rc.5。查看记录从宠物皮肤的「我的心愿」进入，原作投稿路径及权限不变。S4 后续按 ROADMAP 清单推进。不要重做 S3 程序或绕过现场验收。
