@@ -12,7 +12,7 @@ while($line=fgets(STDIN)){
         preg_match('~^/community-public/projects/[a-f0-9]{32}/image/(10|[1-9])(?:\?outfit=[a-z_]+)?$~D',$path)
     );
     $wish=$who==='ordinary'&&getenv('COMMUNITY_CREATOR_REQUESTS')==='1'&&in_array($verb,['GET','POST'],true)&&
-        preg_match('~^creators/[0-9a-f]{32}$~D',parse_url($path,PHP_URL_PATH));
+        preg_match('~^(?:creators/[0-9a-f]{32}|wishes(?:/[0-9a-f]{32})?)$~D',parse_url($path,PHP_URL_PATH));
     if(!$guest&&!$wish&&!in_array($who,['owner','admin'],true))exit(3);
     if($path==='done'){
         checkEquipped();

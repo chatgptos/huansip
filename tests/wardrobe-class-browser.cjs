@@ -179,7 +179,7 @@ async function run(){
             if(res.data.image)return route.fulfill({contentType:"image/webp",body:Buffer.from(res.data.image,"base64")});
             return route.fulfill({status:res.status,json:res.data});
           }
-          if(!key.startsWith("/developer/community/creators/"))return route.abort();
+          if(!key.startsWith("/developer/community/creators/")&&key!=="/developer/community/wishes")return route.abort();
         }
         if(!key.startsWith("/developer/community/"))return route.abort();
         const payload=req.postDataJSON();
@@ -303,9 +303,45 @@ async function run(){
       await click(wishes,"刷新进度");
       await wishes.getByText("已上架",{exact:true}).waitFor();
       await shot(reader,"S4-04-Delivered");
+      // Returning reader can get there without remembering the original card.
+      await click(wishes,"关闭");
+      await click(reader,"我的心愿");
+      await wishes.getByText("节日活动 · 已上架",{exact:true}).waitFor();
+      await shot(reader,"S4-05-History");
       await click(wishes,"查看成果");
       await reader.locator('[data-skin="community-'+seed.id+'-wizard"]').waitFor();
       assert.equal(await reader.locator("[data-skin]").count(),1);
+      // A cancellation racing a bulk action must not close the wrong request or stop the next row.
+      const dest="creators/"+seed.id;
+      const version=(await request("ordinary","GET",dest,null)).data.work.version;
+      const requestOne=async key=>{
+        const res=await request("ordinary","POST",dest,{purpose:"daily",outfit_key:key,base_version:version});
+        assert.equal(res.status,200);
+        return res.data;
+      };
+      const a=await requestOne("baby"),b=await requestOne("bee");
+      await admin.goto(site+"/api/developer-hub#review");
+      await admin.reload();
+      await admin.getByText("心愿管理",{exact:true}).click();
+      const panel=admin.locator(".wish-panel");
+      await panel.getByLabel("筛选心愿").selectOption("active");
+      const inputs=panel.getByRole("checkbox");
+      await inputs.nth(1).waitFor();
+      assert.equal(await inputs.count(),2);
+      for(const input of await inputs.all())await input.check();
+      const revoked=await request("ordinary","POST","wishes/"+a.id,{action:"cancel",revision:a.revision});
+      assert.equal(revoked.data.state,"cancelled");
+      admin.once("dialog",dialog=>dialog.accept());
+      await click(panel,"关闭所选心愿");
+      await panel.getByText(/已关闭 1 条，未确认 1 条/).waitFor();
+      assert.equal(await panel.locator('input:checked').count(),1);
+      const history=(await request("ordinary","GET","wishes?scope=mine",null)).data.items;
+      assert.equal(history.find(row=>row.id===b.id).state,"closed");
+      assert.equal(history.find(row=>row.id===a.id).state,"cancelled");
+      await admin.setViewportSize({width:1280,height:920});
+      await panel.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+      assert.ok(await panel.evaluate(el=>el.getBoundingClientRect().top>84));
+      await panel.screenshot({path:path.join(shots,"S4-06-Moderation.png")});
       await reader.close();
       console.log("LOCAL S4 · reader wish, creator claim & link, moderation, same reader follows exact reviewed outfit");
     }

@@ -1,5 +1,7 @@
 # CREATURE WORKSHOP · 双机交接
 
+**S4 · Class 已推送 23a3741f928ad1db19d5ab1f12785447377738cf，分支 codex/class-p3-s4-creator。** 基于 2005be4，含 331cdb7。接手按 Class docs/P3-S4-CREATOR-HANDOFF.md，使用最新补充表。生产部署仍由 CLI 负责。复用制造机 0.7.0-rc.5。查看记录从宠物皮肤的「我的心愿」进入，原作投稿路径及权限不变。S4 后续按 ROADMAP 清单推进。不要重做 S3 程序或绕过现场验收。
+
 **S4 · Class 皮肤心愿。** Class 仓库 codex/class-p3-s4-creator / 331cdb7ad86922303cce600382ae0c0ce7b60909，基于 S3 2005be4。CLI 接收参考 docs/P3-S4-CREATOR-HANDOFF.md。先应用新增表，开关默认关闭。制造机继续用 rc.5，保留双平台。已验证普通主账号、原作授权作者、审核人三方的本地流程。下一步补普通用户跨作品查进度和管理员批量处置。未修改 13121、生产或旧作品。
 
 **S3 当前接续 · 先看这里。** 统一制作软件仍用 [0.7.0-rc.5](releases/s3/README.md)，程序 2b44167。Class 独立分支 codex/class-p3-s3-outfit 已核对远端 2005be4f83a7048a8461e7a90ad5be0cd8bb9774，交接 docs/P3-S3-OUTFIT-HANDOFF.md。课堂展示、精准定位皮肤、普通账号和老领养实例在隔离环境已验。请 CLI 从 52a0dd1 对照整条功能分支，含此前 a7bc4f2、a9dbbe4，不要只取最后一条。学院 c52eda5 仍独立。下次按两台工作机各自启动回执与授权灰度结果继续，不重做上传、IMG、皮肤库或模拟验收，不自动转入 S4。
