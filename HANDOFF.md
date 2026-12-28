@@ -1,5 +1,7 @@
 # CREATURE WORKSHOP · 双机交接
 
+**2026-12-28 · S4 互动。** Class codex/class-p3-s4-creator / a60ed4e227094a54773bbfe10aeb4ac834a73182。交给 CLI 按 docs/P3-S4-CREATOR-HANDOFF.md 处理增量表和默认关闭的 COMMUNITY_CREATOR_SOCIAL。制造机仍 0.7.0-rc.5，原有应用不动。
+
 **2026-12-28 · S4 接手。** Class codex/class-p3-s4-creator / c7831abcb7144ce4c8c95389f03562ad135ef339，含 7420895。CLI 按 Class docs/P3-S4-CREATOR-HANDOFF.md 核新表和默认关闭的开关。制造机仍用 0.7.0-rc.5。下一组优先在现有创作者小屋实现关注、收藏、反馈及举报屏蔽，保护儿童隐私，沿用现有客户端。
 
 **S4 · Class codex/class-p3-s4-creator / 7420895da3959d2b93a024cc023c6ca8da32f493。** CLI 合并申请参照 Class docs/P3-S4-CREATOR-HANDOFF.md，新增独立名片表和默认关闭的 COMMUNITY_CREATOR_PROFILES。使用既有 COMMUNITY_CREATOR_REQUESTS，不影响原版投稿。测试桥在隔离机增加名片开关。制造机仍用 0.7.0-rc.5。

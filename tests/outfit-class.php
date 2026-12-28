@@ -15,7 +15,9 @@ while($line=fgets(STDIN)){
         preg_match('~^(?:creators/[0-9a-f]{32}|wishes(?:/[0-9a-f]{32})?)$~D',parse_url($path,PHP_URL_PATH));
     $support=$who==='ordinary'&&getenv('COMMUNITY_CREATOR_REQUESTS')==='1'&&in_array($verb,['POST','DELETE'],true)&&
         preg_match('~^/community-support/[0-9a-f]{32}$~D',$path);
-    if(!$guest&&!$wish&&!$support&&!in_array($who,['owner','admin'],true))exit(3);
+    $social=$who==='ordinary'&&getenv('COMMUNITY_CREATOR_SOCIAL')==='1'&&in_array($verb,['GET','POST'],true)&&
+        preg_match('~^creator-social(?:/(?:work|mark|notes)/[0-9a-f]{32})?$~D',parse_url($path,PHP_URL_PATH));
+    if(!$guest&&!$wish&&!$social&&!$support&&!in_array($who,['owner','admin'],true))exit(3);
     if($path==='done'){
         checkEquipped();
         ensure((int)$db->query('SELECT COUNT(*) FROM community_assets')->fetchColumn()===30,'unexpected asset count');

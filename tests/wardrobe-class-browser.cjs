@@ -188,7 +188,7 @@ async function run(){
             if(res.data.image)return route.fulfill({contentType:"image/webp",body:Buffer.from(res.data.image,"base64")});
             return route.fulfill({status:res.status,json:res.data});
           }
-          if(!key.startsWith("/developer/community/creators/")&&key!=="/developer/community/wishes")return route.abort();
+          if(!key.startsWith("/developer/community/creators/")&&key!=="/developer/community/wishes"&&!key.startsWith("/developer/community/creator-social"))return route.abort();
         }
         if(!key.startsWith("/developer/community/"))return route.abort();
         const payload=req.postDataJSON();
@@ -284,6 +284,50 @@ async function run(){
       await shot(reader,"Profile-04-Public");
       console.log("Class profile: private draft, consent, admin approval, public reader and verified activity OK");
     }
+    async function testSocial(){
+      await click(wishes,"关注作者");
+      await wishes.getByText("已关注",{exact:true}).waitFor();
+      await click(wishes,"收藏作品");
+      await wishes.getByText("已收藏",{exact:true}).waitFor();
+      await wishes.locator(".studio-notes summary").first().click();
+      await wishes.getByLabel("选择留言").selectOption("growth");
+      await click(wishes,"留言送审");
+      await wishes.getByText(/我的留言 · 待审核/).waitFor();
+      const mod=await siteWindow("admin");
+      await mod.goto(site+"/api/developer-hub#review");
+      await mod.getByText("留言与举报审核",{exact:true}).click();
+      const panel=mod.locator(".feedback-panel");
+      await panel.getByText("最喜欢长大后的模样。",{exact:true}).waitFor();
+      await panel.screenshot({path:path.join(shots,"Social-Review.png")});
+      mod.once("dialog",d=>d.accept());
+      await click(panel,"通过留言");
+      await panel.getByText(/处理结果 · 已公开/).waitFor();
+      await mod.close();
+      await creator.getByText("收到的留言",{exact:true}).click();
+      const inbox=creator.locator(".feedback-panel");
+      await inbox.getByLabel("选择回复").selectOption("idea");
+      creator.once("dialog",d=>d.accept());
+      await click(inbox,"发送回复");
+      await inbox.getByText(/已回复 · 收到啦/).waitFor();
+      await creator.setViewportSize({width:390,height:844});
+      assert.ok(await inbox.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await creator.setViewportSize({width:1340,height:880});
+      await click(wishes,"关闭");
+      await click(reader,"我的清单");
+      await click(wishes,"查看作品");
+      await wishes.getByText("已收藏",{exact:true}).waitFor();
+      await click(wishes,"返回我的清单");
+      await click(wishes,"收藏");
+      await wishes.getByRole("button",{name:"移出收藏"}).waitFor();
+      await shot(reader,"Social-Saved");
+      await click(wishes,"查看作品");
+      await wishes.locator(".studio-notes summary").first().click();
+      await wishes.getByText(/作者回复 · 收到啦/).waitFor();
+      await wishes.locator(".studio-notes").evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+      assert.ok(await wishes.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await shot(reader,"Social-Reply");
+      console.log("Class private shelf, anonymous message, review and author reply OK");
+    }
     async function testWish(){
       reader=await siteWindow("ordinary");
       await reader.goto(site+"/#/settings?section=pet-skins");
@@ -317,6 +361,8 @@ async function run(){
       creator=await siteWindow("owner");
       await creator.goto(site+"/api/developer-hub#works");
       if(profileFlow)await testProfile();
+
+      if(process.env.COMMUNITY_CREATOR_SOCIAL==="1")await testSocial();
       await creator.getByText("收到的皮肤心愿").click();
       const box=creator.locator(".wish-panel");
       await click(box,"认领心愿");
