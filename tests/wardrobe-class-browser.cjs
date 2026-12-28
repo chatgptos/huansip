@@ -270,6 +270,12 @@ async function run(){
       await judge.close();
       await click(wishes,"刷新进度");
       await wishes.getByText("春日画室",{exact:true}).waitFor();
+      const count=key=>wishes.locator('[data-metric="'+key+'"]').innerText();
+      assert.equal(await count("works"),"1");
+      assert.equal(await count("fulfilled"),"0");
+      await click(wishes,"♡ 送爱心");
+      await wishes.getByText(/· 1 颗爱心/).waitFor();
+      assert.equal(await count("hearts"),"1");
       await wishes.locator(".creator-nameplate img").evaluate(el=>el.decode());
       await wishes.getByText("作品动态",{exact:true}).click();
       await wishes.getByText(/版本上架/).waitFor();
@@ -379,6 +385,7 @@ async function run(){
       if(profileFlow){
         await wishes.getByText("春日画室",{exact:true}).waitFor();
         await wishes.getByText("作品动态",{exact:true}).click();
+        assert.deepEqual(await wishes.locator('.creator-totals dd').allTextContents(),["1","1","1"]);
         await wishes.getByText(/可试穿 · 星际|可试穿 · 星月魔法/).waitFor();
         await wishes.evaluate(el=>{el.scrollTop=0;});
         await shot(reader,"Profile-05-Activity");
