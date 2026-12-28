@@ -398,7 +398,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1,skinFitting:1,skinAnchors:1,classOutfits:1,academyOutfits:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1,skinFitting:1,skinAnchors:1,classOutfits:1,academyOutfits:1,skinRestore:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",

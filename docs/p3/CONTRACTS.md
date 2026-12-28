@@ -1,5 +1,7 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+**S3 · 穿戴。** 制造机健康与发行清单 skinRestore=1 仅表示本地领养预演能在原装和已选套装之间切换。Class 不写入平台。学院独立候选沿用原学生换装接口，显式槽位 0 配合请求号、当前宠物和零预期费用，保留原购买；未指定槽位不解释为恢复。审核、授权交付和实际开放互相独立。维护方只向未占用的同版本位置准备增量，禁用跨站回执。
+
 **S3 · 学院装扮 v1。** 本机 /api/skins/v1/hs{policy,login,list,progress,draft,submit,close} 限原界面同源及 CSRF。学院 /api/pet-production/capabilities 需 academyOutfits=1；未开通不收密码。沿用学院协议、登录和退出。owner/outfit-list 绑定本人、审核通过原作、五图摘要；owner/outfit-draft 再验密后发限本套的短期上传授权。skin2 / skin3 各五张不同方图，1024–4096 px，PNG / WebP 单图 ≤ 6 MiB。复用 runDraft、uploadSlot 和学院素材队列，图片逐张对账。owner/outfit-submit 独立确认并回读原件。admin/outfit-list 及 admin/outfit-review 单独审核，通过不公开。会话和密码不写文件。skins-v1/academy-receipts 只写本机断点与状态，不共享跨机。禁止将试穿包、同名历史形象视为已授权原作。
 
 ## S3 · Class 附加装扮 v1

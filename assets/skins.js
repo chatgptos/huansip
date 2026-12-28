@@ -634,7 +634,10 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     const levels=node("div","ward-adopt-levels");
     const hint=node("p","ward-hint","本机模拟同一只已领养伙伴。切换条件查看各级效果，不读取学生档案，不扣积分。");
     const back=button("返回试穿",()=>dialog.close(),"secondary ward-adopt-close");
-    let index=level-1;
+    let index=level-1,original=false;
+    const actions=node("div","ward-adopt-actions");
+    const changeLook=button("恢复原装",()=>{original=!original;render();},"ward-adopt-switch");
+    actions.append(back,changeLook);
     function place(panel,url,label,alt){
       panel.replaceChildren(node("span","",label));
       if(!url){panel.append(node("small","","缺少这一级原图"));return;}
@@ -661,9 +664,13 @@ window.skinPanel=function({api,el,src,projects,openProject}){
       const equipped=atLevel.filter((_,i)=>!available(scenario,i)).length;
       caption.textContent="Lv."+(index+1)+(isClass()?"":" · "+label);
       place(old,lookup(slot,"base"),"原装",pet.name+" · 原装");
-      place(current,lookup(slot,blocked?"base":choice),blocked?"保持原装":selectedName(),blocked?"原装":selectedName());
+      const useBase=blocked||original;
+      place(current,lookup(slot,useBase?"base":choice),blocked?"保持原装":original?"已恢复原装":selectedName(),
+        pet.name+" · "+(useBase?"原装":selectedName()));
+      changeLook.textContent=original?"重新穿上":"恢复原装";
+      changeLook.disabled=!!blocked;
       message.className="ward-adopt-result"+(blocked?" hold":"");
-      message.textContent=(blocked?blocked+"，保持原装":"当前等级可换装")+" · "+equipped+"/10 级可穿";
+      message.textContent=(blocked?blocked+"，保持原装":original?"已恢复原装，保留已解锁装扮":"当前等级可换装")+" · "+equipped+"/10 级可穿";
       [...levels.children].forEach((b,n)=>{
         const why=available(scenario,n);
         b.setAttribute("aria-pressed",String(index===n));
@@ -682,7 +689,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     dialog.append(header,bar,split,message,levels,hint);
     if(!isClass()&&spec.levelMap.some((x,i)=>x!==atLevel[i]))
       dialog.append(node("p","ward-hint","此处按学院换装规则每两级一形态，作品原有的自定义分级保留。"));
-    dialog.append(back);
+    dialog.append(actions);
     dialog.onclose=()=>dialog.remove();
     root.append(dialog);
     render();

@@ -150,6 +150,8 @@ async function main(){
     assert.equal(JSON.parse(receipt).transfer.remoteState,'approved');
     assert(![pwd,people.author,'hsxy_pa_'].some(secret=>receipt.includes(secret)));
     assert.equal(puts,5);assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
+    if(process.env.HS_WEAR_LAB && process.env.HS_TEST_FIXTURE==='isolated')
+      await require(path.resolve(process.env.HS_FIXTURE_ROOT,'ops/academy-wear-local.cjs')).verify({fixture,id:draft.id,shots,browser});
     console.log('PASS local Academy original > 2 lost reply > 3 resumed > 5 private > consent > pending > admin preview > approved, not published. 5 PUT. No external request.');
   }catch(e){
     console.error('Stage',puts,(await page?.locator('.hs-ward-post .ward-status').textContent({timeout:500}).catch(()=>''))?.slice(0,160),errors.slice(0,3));

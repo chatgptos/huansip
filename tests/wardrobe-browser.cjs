@@ -84,6 +84,15 @@ async function main(){
         assert.equal(await imgs.last().getAttribute("src"),"/skin-media/"+sha(fs.readFileSync(file))+".webp");
       }
       await capture(classroom?"class-adopt":"academy-adopt");
+
+
+      await click("恢复原装",dialog);
+      assert(await same());
+      assert.match(await caption.innerText(),/保留已解锁装扮/);
+      await levels.nth(1).click();assert(await same());
+      await capture(classroom?"class-original":"academy-original");
+      await click("重新穿上",dialog);assert(!await same());
+      await levels.nth(9).click();assert(!await same());
       if(!classroom){
         await chooser.selectOption("baby");
         assert.match(await caption.innerText(),/2\/10/);
@@ -97,6 +106,9 @@ async function main(){
         await chooser.selectOption(key);
         assert(await same());
         assert.match(await caption.innerText(),/保持原装 · 0\/10/);
+
+
+        assert(await dialog.locator(".ward-adopt-switch").isDisabled());
       }
       await click("返回试穿",dialog);
       assert.equal(await page.inputValue(".ward-range"),"10");

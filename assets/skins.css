@@ -215,13 +215,15 @@ main:has(#skin-panel:not([hidden])) #notice:empty{display:none}
 #skin-panel .ward-lv-choice small{font-size:11px;color:var(--mint)}
 #skin-panel .ward-lv-choice.wait small{color:#806e81}
 #skin-panel .ward-lv-choice[aria-pressed=true]{color:#60339e;background:#f2ebff;box-shadow:inset 0 0 0 1px #9f7bcc;border-color:#9f7bcc}
-.ward-adopt-close{display:block;margin:12px 0 0 auto}
+.ward-adopt-actions{display:flex;justify-content:flex-end;gap:10px;margin:14px 0 0}
+.ward-adopt-actions button{min-height:42px;margin:0}
+#skin-panel .ward-adopt-switch:disabled{cursor:not-allowed;opacity:.52}
 @media(max-width:700px){
   .ward-adopt-levels{grid-template-columns:repeat(5,minmax(0,1fr))}
   .ward-adopt-split>div{height:172px}
   .ward-adopt-split{gap:6px}
   .ward-adopt-split img{padding:6px 3px 30px}
-  .ward-adopt-close{width:100%}
+  .ward-adopt-actions button{flex:1;min-width:0;padding-inline:6px}
 }
 @media(max-width:500px){.ward-effects:has(.ward-wear){display:grid;grid-template-columns:1fr 1fr}}
 @media(min-width:1041px) and (max-width:1450px){.ward-effects .ward-wear,.ward-effects:has(.ward-wear) button{padding:7px 4px;font-size:13px}}
