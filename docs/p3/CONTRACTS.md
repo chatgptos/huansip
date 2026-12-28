@@ -1,5 +1,7 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+**S4 学院 · P3-01/03/06/07。** HSS_ACADEMY_CREATORS 默认关闭。主账号 POST /api/pet-production/creator/{home,mark,wish,cancel,projects}，管理员另有 queue 和 handle。心愿按 requestId 防重，处理带 revision，确认交付另核对已安装的原作、槽位和 edition。收藏、关注和心愿均不授权发布，不签发 AI 凭据。个人投稿与装扮版本仅按服务端账号索引回读，暂缺发表证据时不显示已上线。详细约束见学院 ops/P3-S4-ACADEMY-HANDOFF.md。
+
 **S4 · 预约 v1。** Class 原 wishes 接口复用 revision，预约同时绑定协议版本、作品版本及主题。授权仅限当前装扮在 Class 的心愿关联。作者、读者和审核者按角色投影，公开统计仅展示通过复核且仍能使用的成果。
 
 **S4 · 互动 v1。** 使用现有主账号会话与社区写开关。区分作品收藏和工作区内同署名关注。读者留言待管理员审核，举报独立处理，屏蔽仅本人可见。预约沿用心愿 revision、原作版本与投稿回执，无新增上传通道。

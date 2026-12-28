@@ -1,5 +1,9 @@
 # CREATURE WORKSHOP · 双机交接
 
+**2026-12-28 · S4 · 双站待集成。** Class `codex/class-p3-s4-creator` / `608c06cf3c0331e5acf463c1be803fd5af51897c` 见其 docs/P3-S4-CREATOR-HANDOFF.md。学院 `codex/hss-p3-s4-creator-052` / `8cfded81012ae97918832f567abe198b64a7503e` 见其 ops/P3-S4-ACADEMY-HANDOFF.md。两处均为独立开发分支，默认关闭。Class 仍由 CLI 合并发布，学院走本站维护入口。仅更新制造机仓库的联测与交接，原 13121、0.7.0-rc.5 和用户作品不动。
+
+下一步从普通账号「幻兽制造机 → 创作者小屋」验证关注、收藏、装扮许愿和「我的投稿」，管理员同页「处理心愿」。使用受权的实际装扮安装回执验证五图回看，不改青竹狸公开状态或领养。Class 走「心愿 → 预约 → 原装扮投稿和审核 → 十图核验 → 贡献复核」。双站分别保留回执。本地原创目录含 8 只可展示作品，个人发布凭据为空时只按系列展示，不依宠物名绑定作者。不进入 S5。
+
 **2026-12-28 · S4 Class 接手。** codex/class-p3-s4-creator / 608c06cf3c0331e5acf463c1be803fd5af51897c。CLI 按该分支 docs/P3-S4-CREATOR-HANDOFF.md 核查心愿、名片、互动及预约补充表，默认均关闭。开启预约后旧页面须刷新，旧认领可继续。未部署，未改权益。制造机仍用 0.7.0-rc.5。接下来沿学院 codex/hss-p3-s3-outfit-052 / c52eda5 现有发布中心处理学院入口。
 
 **2026-12-28 · S4 互动。** Class codex/class-p3-s4-creator / a60ed4e227094a54773bbfe10aeb4ac834a73182。交给 CLI 按 docs/P3-S4-CREATOR-HANDOFF.md 处理增量表和默认关闭的 COMMUNITY_CREATOR_SOCIAL。制造机仍 0.7.0-rc.5，原有应用不动。
