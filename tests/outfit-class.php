@@ -7,7 +7,11 @@ require getcwd().'/tests/pet-outfit-seed.php';
 fwrite(STDOUT,encodeJson(['id'=>$id,'workspace'=>$accounts['owner']['id']])."\n");
 while($line=fgets(STDIN)){
     [$who,$verb,$path,$args]=json_decode($line,true,32,JSON_THROW_ON_ERROR);
-    if(!in_array($who,['owner','admin'],true))exit(3);
+    $guest=$who==='ordinary'&&$verb==='GET'&&(
+        $path==='/community-discovery/feed'||parse_url($path,PHP_URL_PATH)==='/pet-skins'||
+        preg_match('~^/community-public/projects/[a-f0-9]{32}/image/(10|[1-9])(?:\?outfit=[a-z_]+)?$~D',$path)
+    );
+    if(!$guest&&!in_array($who,['owner','admin'],true))exit(3);
     if($path==='done'){
         checkEquipped();
         ensure((int)$db->query('SELECT COUNT(*) FROM community_assets')->fetchColumn()===30,'unexpected asset count');
@@ -16,7 +20,13 @@ while($line=fgets(STDIN)){
         break;
     }
     try {
-        $response=callPet($who,$verb,$path,$args??[]);
+        if($guest){
+            $GLOBALS['platform_workspace']=$accounts['ordinary'];
+            session_id('fixture-ordinary');
+            $_SESSION=['signed_in'=>true,'account_key'=>'owner','expires'=>time()+3600,'workspace_id'=>$accounts['ordinary']['id']];
+            parse_str(parse_url($path,PHP_URL_QUERY)??'',$_GET);
+            $response=$api->dispatch('GET',explode('?',$path)[0],new stdClass());
+        }else $response=callPet($who,$verb,$path,$args??[]);
         if($response instanceof LocalImageResponse)$response=['image'=>base64_encode($response->bytes)];
         $result=['status'=>200,'data'=>$response];
     }catch(ApiError $error){

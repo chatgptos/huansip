@@ -20,6 +20,121 @@ async function example(){
   await wardrobe.save({target:"classroom",projectId:id,type:"wizard",name:"星月魔法",author:"本地演练",category:"日常",note:"本机样例",
     rights:"local-preview",revision:0,rows});
 }
+// The real Class classroom extension reads its public feed and media from
+// the same isolated PHP fixture after review. All other traffic stays blocked.
+async function checkClassroom({browser,request,shots,checkout,seed,errors}){
+  const p=await browser.newPage({viewport:{width:1366,height:850},serviceWorkers:"block",reducedMotion:"reduce"});
+  p.setDefaultTimeout(5250);
+  const origin="http://127.0.0.1:39791", visits=[],writes=[];
+  let failNext=false,holdNext=false,release;
+  const latch=new Promise(res=>{release=res;});
+  p.on("pageerror",e=>errors.push(e.message));
+  const extra="/community-public/projects/"+seed.id+"/image/";
+  const empty=new Map([
+    ["/community-discovery/preferences",{enabled:true,icons:true,miniapp_guide:false,onboarding_done:true}],
+    ["/classes",[]],["/pets/selection",{pets:[]}],["/pet-reactions",{supported:[],counts:{}}],
+    ["/pets/image-urls",{}],["/integrations/public",{}],["/community-discovery/collection",{}]
+  ]);
+  await p.route("**/*",async r=>{
+    const u=new URL(r.request().url());
+    if(u.origin!==origin)return r.abort();
+    const url=u.pathname;
+    if(url==="/")return r.fulfill({contentType:"text/html",body:'<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0}</style><div id="root"><div data-bp-discovery-slot></div></div><script src="/community-classroom.js"></script></html>'});
+    const local=new Map([["/community-classroom.js","community-classroom.js"],["/api/community-discovery-style","community-discovery.css"],
+      ["/api/pet-skin-library-style","pet-skin-library.css"],["/api/pet-skin-library-script","pet-skin-library.js"]]);
+    if(local.has(url))return r.fulfill({path:path.join(checkout,"public/local",local.get(url))});
+    if(!url.startsWith("/api/"))return r.abort();
+    const key=url.slice(4);
+    if(r.request().method()!=="GET"&&key!=="/pets/image-urls"){
+      writes.push(key);return r.abort();
+    }
+    if(empty.has(key))return r.fulfill({json:empty.get(key)});
+    if(key==="/community-discovery/feed"||key==="/pet-skins"){
+      const res=await request("ordinary","GET",key+u.search,null);
+      if(res.status!==200)errors.push("feed "+res.status);
+      return r.fulfill({status:res.status,json:res.data});
+    }
+    if(key.startsWith(extra)){
+      visits.push(key+u.search);
+      if(failNext&&u.search==="?outfit=wizard"){failNext=false;return r.fulfill({status:503,body:""});}
+      if(holdNext&&u.search==="?outfit=wizard"){holdNext=false;await latch;}
+      const res=await request("ordinary","GET",key+u.search,null);
+      if(res.status!==200){errors.push("image "+res.status);return r.abort();}
+      return r.fulfill({contentType:"image/webp",body:Buffer.from(res.data.image,"base64")});
+    }
+    return r.abort();
+  });
+  try{
+    await p.goto(origin);
+    await p.getByRole("button",{name:"查看龙猫的装扮"}).click();
+    const dialog=p.locator("dialog[open]"),img=dialog.locator(".bp-d-touch img");
+    const theme=name=>dialog.getByRole("button",{name,exact:true});
+    const slider=dialog.getByRole("slider",{name:"成长等级"});
+    const setLevel=value=>slider.evaluate((input,v)=>{input.value=v;input.dispatchEvent(new Event("input"));},value);
+    async function check(key,n){
+      const src="/api"+extra+n+(key?"?outfit="+key:"");
+      await p.waitForFunction(v=>{const i=document.querySelector("dialog[open] .bp-d-touch img");return i?.getAttribute("src")===v&&i.naturalWidth>0;},src);
+      assert.equal(await img.getAttribute("src"),src);
+      assert.equal(await slider.inputValue(),String(n));
+      assert.equal(await dialog.locator(".bp-d-looks [aria-pressed=true]").count(),1);
+    }
+    await check("",10);
+    assert(!visits.some(v=>v.includes("wizard")));
+    failNext=true;
+    await theme("星月魔法").click();
+    await dialog.getByRole("status").filter({hasText:"没加载好"}).waitFor();
+    await check("",10);
+    await theme("星月魔法").click();await check("wizard",10);
+    await dialog.screenshot({path:path.join(shots,"08-Class-Wardrobe.png"),animations:"disabled"});
+    const before=visits.length;
+    await slider.evaluate(input=>{for(let n=9;n>=1;n--){input.value=n;input.dispatchEvent(new Event("input"));}});
+    await check("wizard",1);
+    assert.equal(visits.length-before,1,"slider must collapse a drag to one read");
+    // The first response arrives after the user has already changed clothes.
+    holdNext=true;
+    const arrived=p.waitForRequest(r=>r.url().endsWith("/image/7?outfit=wizard"));
+    await setLevel(7);await arrived;
+    const finished=p.waitForResponse(r=>r.url().endsWith("/image/7?outfit=wizard"));
+    await theme("日常造型").click();await check("",7);release();await finished;
+    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await check("",7);
+    await theme("星月魔法").click();await check("wizard",7);
+    for(let i=2;i<=9;i++){await setLevel(i);await check("wizard",i);}
+    await p.setViewportSize({width:390,height:844});
+    assert(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+    await dialog.screenshot({path:path.join(shots,"09-Class-Wardrobe-Mobile.png"),animations:"disabled"});
+    await theme("日常造型").click();await check("",9);
+    await theme("学院装").click();await check("academy",9);
+    assert.equal(await dialog.locator("a.bp-d-look-link:visible").count(),0);
+    await theme("星月魔法").click();await check("wizard",9);
+    const focus="community-"+seed.id+"-wizard";
+    await dialog.getByRole("link",{name:/在皮肤库查看/}).click();
+    await p.waitForURL("**/#/settings?section=pet-skins&skin="+focus);
+    // Mount the existing Settings pane in the fixture, without the unrelated
+    // account, payment, statistics and messaging portions of Class.
+    await p.addScriptTag({url:origin+"/api/pet-skin-library-script"});
+    await p.evaluate(()=>{
+      const panel=document.createElement("section");
+      panel.className="bp-skin-library";
+      document.querySelector("#root").replaceChildren(panel);
+      window.unmountLook=window.mountPetSkinLibrary(panel,{embedded:true});
+    });
+    const gallery=p.locator(".bp-skin-library");
+    await gallery.locator('[data-skin="'+focus+'"]').waitFor();
+    assert.equal(await gallery.locator("[data-skin]").count(),1);
+    assert(await gallery.getByRole("button",{name:"免费认领"}).isEnabled());
+    await gallery.getByRole("button",{name:"全部皮肤"}).click();
+    await gallery.locator("[data-skin]").nth(1).waitFor();
+    assert.equal(new URL(p.url()).hash,"#/settings?section=pet-skins");
+    await p.evaluate(()=>window.unmountLook());
+    assert.deepEqual(writes,[]);
+    assert.deepEqual(errors,[]);
+    console.log("PASS Class classroom | ordinary account, 10 approved levels, one read per drag, recovery, stale reply, no writes");
+  }catch(e){
+    console.error("Reader",e.message.slice(0,185),errors.slice(0,3),visits.slice(-2),(await p.locator("body").innerText()).slice(-150));
+    throw e;
+  }finally{release();await p.close();}
+}
 async function run(){
   assert.equal(process.env.PET_OPERATOR_FIXTURE,"isolated");
   assert.equal(process.env.DB_HOST,"127.0.0.1");
@@ -31,6 +146,7 @@ async function run(){
     const row=await stream.next();assert.ok(!row.done,"PHP fixture closed");
     return JSON.parse(row.value);
   }
+  const errors=[],slots=[];
   let browser,page,admin;
   try{
     await example();
@@ -40,7 +156,6 @@ async function run(){
     function request(...args){
       return queue=queue.then(async()=>{proc.stdin.write(JSON.stringify(args)+"\n");return next();});
     }
-    const errors=[],slots=[];
     browser=await chromium.launch({channel:"msedge",headless:true});
     const site="https://class.bjcwyuan.com";
     async function siteWindow(who){
@@ -127,11 +242,12 @@ async function run(){
     await modal.waitFor({state:"hidden"});
     await click(d,"刷新状态");await d.getByText(/已进入 Class 目录/).waitFor();
     await shot(page,"07-LiveLocal");
+    await checkClassroom({browser,request,shots,checkout,seed,errors});
     assert.deepEqual(await request("owner","GET","done",null),{ok:true});
     assert.equal(slots.length,10);assert.deepEqual(errors,[]);
     console.log("LOCAL ONLY · Edge → PHP/MySQL → review → claim → equip → restore; 4+6 slots, one project, no duplicates");
   }catch(e){
-    for(const p of [page,admin].filter(Boolean))console.error((await p.locator("body").innerText()).slice(-440));
+    for(const p of [page,admin].filter(Boolean))console.error((await p.locator("body").innerText()).slice(-98));
     console.error(errors,proc.exitCode);
     throw e;
   }finally{
