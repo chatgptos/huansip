@@ -11,7 +11,9 @@ while($line=fgets(STDIN)){
         $path==='/community-discovery/feed'||parse_url($path,PHP_URL_PATH)==='/pet-skins'||
         preg_match('~^/community-public/projects/[a-f0-9]{32}/image/(10|[1-9])(?:\?outfit=[a-z_]+)?$~D',$path)
     );
-    if(!$guest&&!in_array($who,['owner','admin'],true))exit(3);
+    $wish=$who==='ordinary'&&getenv('COMMUNITY_CREATOR_REQUESTS')==='1'&&in_array($verb,['GET','POST'],true)&&
+        preg_match('~^creators/[0-9a-f]{32}$~D',parse_url($path,PHP_URL_PATH));
+    if(!$guest&&!$wish&&!in_array($who,['owner','admin'],true))exit(3);
     if($path==='done'){
         checkEquipped();
         ensure((int)$db->query('SELECT COUNT(*) FROM community_assets')->fetchColumn()===30,'unexpected asset count');

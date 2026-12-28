@@ -1,5 +1,7 @@
 # CREATURE WORKSHOP · 双机交接
 
+**S4 · Class 皮肤心愿。** Class 仓库 codex/class-p3-s4-creator / 331cdb7ad86922303cce600382ae0c0ce7b60909，基于 S3 2005be4。CLI 接收参考 docs/P3-S4-CREATOR-HANDOFF.md。先应用新增表，开关默认关闭。制造机继续用 rc.5，保留双平台。已验证普通主账号、原作授权作者、审核人三方的本地流程。下一步补普通用户跨作品查进度和管理员批量处置。未修改 13121、生产或旧作品。
+
 **S3 当前接续 · 先看这里。** 统一制作软件仍用 [0.7.0-rc.5](releases/s3/README.md)，程序 2b44167。Class 独立分支 codex/class-p3-s3-outfit 已核对远端 2005be4f83a7048a8461e7a90ad5be0cd8bb9774，交接 docs/P3-S3-OUTFIT-HANDOFF.md。课堂展示、精准定位皮肤、普通账号和老领养实例在隔离环境已验。请 CLI 从 52a0dd1 对照整条功能分支，含此前 a7bc4f2、a9dbbe4，不要只取最后一条。学院 c52eda5 仍独立。下次按两台工作机各自启动回执与授权灰度结果继续，不重做上传、IMG、皮肤库或模拟验收，不自动转入 S4。
 
 **当前统一版 [0.7.0-rc.5](releases/s3/README.md)** · 程序 2b44167743dd62506186077954162ffa96b3ec2a，ZIP SHA-256 为 4242fc0dc046968ab7111ce62145d97cbede52d395462a818afcd63fedb499a6。两机只取 codex/huansip-p3-workbench 相同发行包。原 13121 未切换。学院穿戴在功能分支 c52eda5 验过隔离环境。下一步按原分工，确认 Class 既有领养的实际穿戴与授权反馈，学院等维护方确认当前映射和真实试点。不重做 IMG、不覆盖既有套装、不改生产、不转 S4。

@@ -147,7 +147,7 @@ async function run(){
     return JSON.parse(row.value);
   }
   const errors=[],slots=[];
-  let browser,page,admin;
+  let browser,page,admin,reader,creator;
   try{
     await example();
     const seed=await next();
@@ -166,11 +166,21 @@ async function run(){
         const req=route.request(),u=new URL(req.url());
         if(u.origin!==site)return route.abort();
         const key=u.pathname.slice(4);
-        if(u.pathname==="/")return route.fulfill({contentType:"text/html",body:"<!doctype html><title>Isolated</title>"});
+        if(u.pathname==="/")return route.fulfill({contentType:"text/html",body:"<!doctype html><meta charset=utf-8><title>Isolated</title>"});
         const file=new Map([["/developer-hub","index.html"],["/developer-hub-script","main.js"],["/developer-hub-style","style.css"]]).get(key);
         if(file)return route.fulfill({path:path.join(hub,file)});
         if(key==="/auth/me")return route.fulfill({json:{user:{id:1,login_username:"本地演练",is_platform_admin:who==="admin",license:{workspace_id:seed.workspace}}}});
         if(key==="/platform-admin/developers")return route.fulfill({json:{items:[],page:1,pages:1}});
+        if(who==="ordinary"){
+          if(key==="/pet-skin-library-style"||key==="/pet-skin-library-script")
+            return route.fulfill({path:path.join(checkout,"public/local/pet-skin-library."+(key.endsWith("style")?"css":"js"))});
+          if(key==="/pet-skins"||key.startsWith("/community-public/projects/")){
+            const res=await request("ordinary","GET",key+u.search,null);
+            if(res.data.image)return route.fulfill({contentType:"image/webp",body:Buffer.from(res.data.image,"base64")});
+            return route.fulfill({status:res.status,json:res.data});
+          }
+          if(!key.startsWith("/developer/community/creators/"))return route.abort();
+        }
         if(!key.startsWith("/developer/community/"))return route.abort();
         const payload=req.postDataJSON();
         const res=await request(who,req.method(),key.slice("/developer/community/".length)+u.search,payload);
@@ -201,6 +211,46 @@ async function run(){
       await page.goto(url+"/#view=skins&pet="+id);
       await click(page,"Class 装扮投稿");
     };
+    const creatorFlow=process.env.COMMUNITY_CREATOR_REQUESTS==="1";
+    let wishes;
+    async function testWish(){
+      reader=await siteWindow("ordinary");
+      await reader.goto(site+"/#/settings?section=pet-skins");
+      await reader.setViewportSize({width:390,height:844});
+      await reader.addScriptTag({url:site+"/api/pet-skin-library-script"});
+      await reader.evaluate(()=>{
+        const panel=document.createElement("section");
+        panel.className="bp-skin-library";
+        document.body.style.margin="0";
+        document.body.append(panel);
+        window.mountPetSkinLibrary(panel,{embedded:true});
+      });
+      await click(reader,"学长皮肤");
+      await reader.getByRole("button",{name:/查看创作者/}).first().click();
+      wishes=reader.getByRole("dialog",{name:"创作者与皮肤心愿"});
+      await wishes.getByLabel("想要的装扮").selectOption("wizard");
+      await wishes.getByLabel("用在什么场合").selectOption("festival");
+      await wishes.locator("img").evaluate(img=>img.decode());
+      assert.ok(await wishes.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await shot(reader,"S4-01-Wish");
+      await click(wishes,"发送心愿");
+      await wishes.getByText("等作者回应").waitFor();
+      creator=await siteWindow("owner");
+      await creator.goto(site+"/api/developer-hub#works");
+      await creator.getByText("收到的皮肤心愿").click();
+      const box=creator.locator(".wish-panel");
+      await click(box,"认领心愿");
+      await shot(creator,"S4-02-Creator");
+      creator.once("dialog",dialog=>dialog.accept());
+      await click(box,"开始制作并关联");
+      await box.getByText(/节日活动 · 制作中/).waitFor();
+      await creator.setViewportSize({width:390,height:844});
+      assert.ok(await box.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await box.scrollIntoViewIfNeeded();
+      await shot(creator,"S4-03-Mobile");
+      await creator.close();
+    }
+    if(creatorFlow)await testWish();
     await show();
     const d=page.locator(".wardrobe-post");
     await click(d,"打开 Class 登录");
@@ -229,6 +279,13 @@ async function run(){
     await shot(page,"04-Pending");
     admin=await siteWindow("admin");
     await admin.goto(site+"/api/developer-hub#review");
+    if(creatorFlow){
+      await click(wishes,"刷新进度");
+      await wishes.getByText("审核中",{exact:true}).waitFor();
+      assert.equal(await wishes.getByRole("button",{name:"查看成果",exact:true}).count(),0);
+      await admin.getByText("心愿管理",{exact:true}).click();
+      await admin.locator(".wish-panel").getByText(/节日活动 · 审核中/).waitFor();
+    }
     await click(admin,"核对装扮与原图");
     const modal=admin.locator("#work-dialog");
     await modal.locator("img").evaluateAll(els=>Promise.all(els.map(e=>{e.loading="eager";return e.decode();})));
@@ -242,12 +299,22 @@ async function run(){
     await modal.waitFor({state:"hidden"});
     await click(d,"刷新状态");await d.getByText(/已进入 Class 目录/).waitFor();
     await shot(page,"07-LiveLocal");
+    if(creatorFlow){
+      await click(wishes,"刷新进度");
+      await wishes.getByText("已上架",{exact:true}).waitFor();
+      await shot(reader,"S4-04-Delivered");
+      await click(wishes,"查看成果");
+      await reader.locator('[data-skin="community-'+seed.id+'-wizard"]').waitFor();
+      assert.equal(await reader.locator("[data-skin]").count(),1);
+      await reader.close();
+      console.log("LOCAL S4 · reader wish, creator claim & link, moderation, same reader follows exact reviewed outfit");
+    }
     await checkClassroom({browser,request,shots,checkout,seed,errors});
     assert.deepEqual(await request("owner","GET","done",null),{ok:true});
     assert.equal(slots.length,10);assert.deepEqual(errors,[]);
     console.log("LOCAL ONLY · Edge → PHP/MySQL → review → claim → equip → restore; 4+6 slots, one project, no duplicates");
   }catch(e){
-    for(const p of [page,admin].filter(Boolean))console.error((await p.locator("body").innerText()).slice(-98));
+    for(const p of [page,admin,reader,creator].filter(p=>p&&!p.isClosed()))console.error((await p.locator("body").innerText()).slice(-98));
     console.error(errors,proc.exitCode);
     throw e;
   }finally{
