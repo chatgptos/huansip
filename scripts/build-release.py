@@ -105,6 +105,9 @@ def gather(commit, dependency):
     if b"agentDesk:1" in files["scripts/studio.cjs"]:
         check("scripts/lib/agent-desk.cjs" in files and b"pet_agent_work" in files["integrations/deepseek-harness/plugin.mjs"], "Missing local Agent handoff")
         manifest["agentDesk"]=1
+    if b"academySubmission:1" in files["scripts/studio.cjs"]:
+        check("scripts/lib/academy-submit.cjs" in files and b"/api/academy/v1/" in files["assets/drafts.js"],"Missing original Academy owner flow")
+        manifest["academySubmission"]=1
     if b"agentResults:1" in files["scripts/studio.cjs"]:
         check("scripts/lib/agent-results.cjs" in files and b"platformResult" in files["scripts/lib/agent-desk.cjs"],"Missing Agent result projection")
         manifest["agentResults"]=1

@@ -61,3 +61,21 @@ body:has(#draft-panel:not([hidden])) #notice:empty{display:none}
 .edition-digest[open] summary::before{content:"−"}
 .edition-digest code{display:block;overflow-wrap:anywhere;font-size:12px;line-height:1.8}
 @media(max-width:700px){.edition-grid{gap:5px}.edition-grid.video{grid-template-columns:repeat(2,minmax(0,1fr))}.edition-item{font-size:12px}.edition-item code{display:none}.edition-item span{font-size:11px}}
+
+.academy-submit{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:16px;background:#f0faf6;color:#245f4a;border-radius:14px;border:1px solid #d1eddf;margin:16px 0}
+.academy-submit p{margin:5px 0 0;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.academy-dialog{width:min(570px,calc(100% - 24px));overflow-wrap:anywhere}
+.academy-dialog .academy-caption{color:#634b84;font-size:14px;line-height:1.6;margin-top:6px}
+.academy-dialog .academy-policy{background:#f7f5fc;border-radius:12px;padding:13px;font-size:13px;line-height:1.65;max-height:24vh;overflow:auto}
+.academy-dialog .academy-policy summary{font-weight:650;cursor:pointer}
+.academy-links{display:flex;gap:16px;font-size:13px;margin:10px 0 0}
+.academy-links a{color:#6d4d9e}
+.academy-dialog label{margin:12px 0 0}
+.academy-dialog label.academy-consent{display:flex;align-items:flex-start;gap:9px;font-size:14px;line-height:1.6}
+.academy-consent input[type=checkbox]{width:17px;height:17px;margin:2px 0 0;flex:none;accent-color:#7654ca}
+.academy-dialog [role=status]{color:#6a5877;font-size:13px;line-height:1.6}
+.academy-dialog .academy-confirmed{color:#1d6a50;background:#eaf8f0;padding:16px;border-radius:14px}
+.academy-dialog [role=status].academy-failure{color:#a03453}
+.academy-dialog progress{width:100%;margin-top:12px;accent-color:#7654ca}
+.academy-dialog button:disabled{cursor:not-allowed;opacity:.48}
+@media(max-width:460px){.academy-dialog{padding:16px}.academy-dialog header h2{font-size:18px}.academy-dialog footer button{padding:10px 12px;font-size:13px}.academy-submit{padding:12px}.academy-submit button{width:100%}}

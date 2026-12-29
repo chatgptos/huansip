@@ -19,3 +19,6 @@ exports/
 S1-Class-*.json
 
 *.agent.json
+
+academy-submissions/
+*.dpapi

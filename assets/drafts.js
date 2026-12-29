@@ -10,7 +10,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
         <div class="class-line"><h2>幻兽学院 · 五个形态与四段动作</h2>
           <button id="academy-progress" type="button" hidden>我的学院投稿</button>
           <button id="academy-create" class="primary">新建学院作品</button></div>
-        <p>五个形态可先保存在本机。补齐四段动作后，可导出完整作品并用本人授权投稿。</p>
+        <p>五个形态可先保存在本机。补齐四段动作入库后，点击「核对投稿素材」保存私人草稿或导出。</p>
         <div class="muted">这里显示本机作品。学院投稿先保存私人草稿，送审需本人另行确认。作品号以学院回执为准。</div>
       </article>
       <div id="academy-projects"></div>
@@ -83,7 +83,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
     <dialog id="class-zoom"><header><h2></h2><button aria-label="关闭预览">×</button></header><img alt="原图预览"></dialog>`;
   const form = $("#class-meta"), select = $("#class-pet");
   let pack, account, initialized = false, working = false, polling, granted = false;
-  let supportsPreflight = false;
+  let supportsPreflight = false, academyUI=false;
   const checks = new Map();
   const stateLabels = { checking:"核对原稿", creating:"创建草稿", uploading:"上传图片", saving:"保存映射",
     verifying:"回读作品", saved:"已核对", failed:"未完成", interrupted:"等待恢复" };
@@ -423,6 +423,131 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
       new Date(proof.checkedAt).toLocaleString() + " 文件记录为" + states[proof.state] + "。当前状态、公开和领养仍需到学院核实。"];
   }
 
+  // A user-initiated dialog inside the existing nine-slot preflight. It never
+  // infers permission to send for review from a successful private upload.
+  function academySubmission(panel,p,report) {
+    const fixed={projectId:p.id,publication:p.published.id,revision:p.revision,digest:report.manifestSha256};
+    const send=(action,data={})=>api("/api/academy/v1/"+action,{...fixed,...data});
+    const area=el("section",null,{class:"academy-submit"}),summary=el("div");
+    const heading=el("strong"),detail=el("p"),launch=el("button","本人投稿",{type:"button",class:"primary"});
+    summary.append(heading,detail);area.append(summary,launch);panel.append(area);
+    const labels={new:"本人私人草稿",interrupted:"继续原任务",draft:"已保存私人草稿",pending:"已送审 · 等待审核",
+      approved:"审核通过 · 上架待核对",rejected:"已退回 · 请核对原稿"};
+    let busy=false;
+    function paint(record){
+      busy=record.busy;
+      heading.textContent=record.busy?"正在处理原任务":labels[record.state];
+      detail.textContent=record.workId?"作品号 "+record.workId+" · "+record.count+"/9"+
+        (record.checkedAt?" · 上次核对 "+new Date(record.checkedAt).toLocaleString():" · 请使用原账号续传"):
+        "保存后仅本人可见，占用一个投稿名额。已有作品请先查原稿。";
+      launch.disabled=record.busy;
+      launch.hidden=["pending","approved","rejected"].includes(record.state);
+      launch.textContent=record.reviewable?"核对并送审":record.state==="interrupted"?"继续原稿":"准备存稿";
+    }
+    const showError=e=>e.message==="fetch failed"?"网络中断，请稍后从原稿继续。":e.message;
+    launch.disabled=true;
+    // A page reload does not cancel the owner's upload. Watch only the local
+    // checkpoint until that operation finishes or the panel is removed.
+    async function refresh(){
+      if(!area.isConnected)return;
+      try{
+        const record=await send("progress");
+        if(!area.isConnected)return;
+        paint(record);
+        if(record.busy)setTimeout(refresh,1800);
+      }catch(e){heading.textContent=showError(e);}
+    }
+    refresh();
+    launch.onclick=async()=>{
+      const d=el("dialog",null,{class:"academy-dialog","aria-label":"学院本人投稿"});
+      const header=el("header"),title=el("h2","学院本人投稿"),cancel=el("button","×",{type:"button","aria-label":"关闭"});
+      const subtitle=el("p",p.name+" · 本机 R"+p.published.version+" · 五形态与四段视频",{class:"academy-caption"});
+      const body=el("div"),note=el("p","正在核对原件和学院协议…",{role:"status"}),foot=el("footer");
+      const close=()=>d.close();
+      header.append(title,cancel);d.append(header,subtitle,body,note,foot);
+      launch.disabled=true;document.body.append(d);d.showModal();cancel.onclick=close;
+      const dispose=()=>{d.remove();window.removeEventListener("hashchange",close);launch.disabled=busy;};
+      window.addEventListener("hashchange",close);
+      d.onclose=dispose;
+      const error=e=>{note.className="academy-failure";note.textContent=showError(e);};
+      let step;
+      try{step=await send("prepare");}
+      catch(e){if(d.open)error(e);return;}
+      if(!d.open)return;
+      const {action,status,ticket}=step,review=action==="review";
+      if(action==="view"){paint(status);close();return;}
+      title.textContent=review?"确认送审原稿":status.workId?"继续私人草稿":"保存学院私人草稿";
+      if(status.workId)body.append(el("p","原作品号 "+status.workId+" · 已记录 "+status.count+"/9",{class:"academy-caption"}));
+      const policy=el("details",null,{class:"academy-policy",open:""});
+      policy.append(el("summary","学院投稿协议 · "+step.agreement.version));
+      for(const line of step.agreement.paragraphs)policy.append(el("p",line));
+      const links=el("div",null,{class:"academy-links"});
+      for(const [title,href] of [["用户协议","/terms.html"],["隐私政策","/privacy.html"]])
+        links.append(el("a",title,{href:step.origin+href,target:"_blank",rel:"noopener noreferrer"}));
+      body.append(policy,links);
+      const field=(title,control)=>{const label=el("label",title);label.append(control);return label;};
+      const user=el("input",null,{type:"text",autocomplete:"off",maxlength:128});
+      const password=el("input",null,{type:"password",autocomplete:"off",maxlength:1024});
+      const source=el("textarea",null,{maxlength:540,rows:2,placeholder:"说明原创素材、协作工具与使用权，请勿填写密码"});
+      source.value=step.source||"";source.readOnly=!!step.source;
+      const identity=el("div",null,{class:"two-col"});
+      identity.append(field("学院主账号",user),field("学院密码",password));
+      body.append(identity,field("素材来源和权属",source));
+      const confirm=text=>{
+        const line=el("label",null,{class:"academy-consent"}),box=el("input",null,{type:"checkbox"});
+        line.append(box,document.createTextNode(text));body.append(line);return box;
+      };
+      const agree=confirm("我已阅读并同意用户协议、隐私政策和本次投稿协议。");
+      const approve=confirm(review?"我确认上述作品号及权属，送交平台审核。":"我确认拥有投稿权，同意使用本人授权，仅保存私人草稿。");
+      const actionButton=el("button",review?"确认送审":status.workId?"续传并回读":"上传并保存私人草稿",{type:"button",class:"primary"});
+      const back=el("button",review?"保留草稿":"取消",{class:"secondary",type:"button"});
+      back.onclick=close;
+      foot.append(back,actionButton);
+      const progress=el("progress",null,{max:9,value:status.count,hidden:"","aria-label":"学院素材回读进度"});
+      body.append(progress);
+      note.textContent=review?"只送审已核对的原稿。审核通过后仍由平台安排发布。":"学院本人验密，密码不保留。授权由当前 Windows 用户加密保存，最长 24 小时。";
+      const enabled=()=>{actionButton.disabled=!(user.value.trim()&&password.value&&source.value.trim().length>=3&&agree.checked&&approve.checked);};
+      body.oninput=enabled;enabled();
+      actionButton.onclick=async()=>{
+        if(actionButton.disabled)return;
+        const input={ticket,username:user.value.trim(),password:password.value,source:source.value.trim(),
+          accepted:agree.checked,confirmed:approve.checked,...(review?{workId:status.workId}:{})};
+        password.value="";body.oninput=null;
+        for(const control of d.querySelectorAll("input,textarea,button"))control.disabled=true;
+        d.oncancel=e=>e.preventDefault();
+        progress.hidden=false;
+        note.textContent=review?"正在核对原作品号和九项原件…":"正在核对本人账号、版本和站点已有作品…";
+        let active=true,timer;
+        const tick=async()=>{
+          try{
+            const now=await send("progress");
+            if(!active||!now.busy)return;
+            progress.value=now.count;
+            note.textContent=now.count===9?"九项已记录，正在回读本人后台和原件…":"已记录 "+now.count+" / 9 份素材，请保留本机生产台。";
+          }catch{/* The owner submission below is authoritative. */}
+          if(active&&d.open)timer=setTimeout(tick,1600);
+        };
+        timer=setTimeout(tick,1200);
+        try{
+          const task=send(action,input);input.password="";
+          const result=await task;
+          paint(result);
+          title.textContent=labels[result.state];
+          body.replaceChildren(el("p",p.name+" · "+result.count+"/9 份素材已回读",{class:"academy-confirmed"}),
+            el("p","学院作品号 "+result.workId,{class:"academy-caption"}));
+          note.textContent=(result.reviewable?"已保留原稿。需要送审时，请单独点击「核对并送审」。":"可在「我的学院投稿」查看最新状态。")+
+            (result.logoutUnknown?" 本次退出未确认，请检查账号会话。":"");
+        }catch(e){
+          active=false;clearTimeout(timer);
+          body.replaceChildren();title.textContent="本次操作未确认";error(e);
+          await refresh();
+        }finally{
+          active=false;clearTimeout(timer);
+          d.oncancel=null;cancel.disabled=false;back.disabled=false;back.textContent="完成";foot.replaceChildren(back);
+        }
+      };
+    };
+  }
   function renderCheck(panel, project, report) {
     const ready = report.ready;
     const title = report.localVersion ? "本机 R" + report.localVersion : "制作中";
@@ -452,13 +577,14 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
         : "请在制作与审核中核对缺项、重复或异常文件，保存完整的本机版本后再核对。"));
       return;
     }
+    if(academyUI)academySubmission(panel,project,report);
     const info = el("details",null,{class:"edition-digest"});
     info.append(el("summary","查看完整 SHA-256"),el("code","清单 "+report.manifestSha256));
     for (const r of report.rows) info.append(el("code",r.label+" "+r.sha256));
     const picker = el("input",null,{type:"file",accept:".json",hidden:"", "aria-label":"学院断点或本人回执文件"});
     const choose = el("button","选择本机回执核对",{type:"button"});
     const notice = el("div",null,{role:"status",class:"muted"});
-    panel.append(info,el("p","本次只核对本机文件。首次投稿会另建私人草稿并占用名额。已有草稿请沿用原号，不会自动送审或改动原领养入口。"),
+    panel.append(info,el("p","以下为本机离线核对。原命令行稿件请用原回执续传，勿重复建稿。"),
       choose,picker,el("div","可选原任务断点或 .verified 回执 JSON。仅在本机比对，请勿选择授权文件。",{class:"muted"}),notice);
     choose.onclick = () => picker.click();
     picker.onchange = async () => {
@@ -484,6 +610,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
     panel.replaceChildren();
     const health = await api("/api/health");
     $("#academy-progress").hidden = !academyProgress || health.capabilities?.academyProgress !== 1;
+    academyUI=health.capabilities?.academySubmission===1;
     for (const p of projects().filter(p => !p.target || p.target === "academy")) {
       const card = el("article", null, { class: "surface" });
       const row = el("div", null, { class: "class-line" });

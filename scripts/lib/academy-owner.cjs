@@ -67,8 +67,17 @@ async function verify({id,manifest,call}) {
  return {origin:official,id,manifestSha256:hash(manifest.manifestBytes),state:p.state,revision:p.revision,submittedAt:p.submittedAt||null,
   checkedAt:new Date().toISOString(),ownerList:true,ownerDetail:true,assets};
 }
+async function submissionPolicy(api=request) {
+ check(process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0','请启用 HTTPS 证书校验');
+ const caps=await probe(official);
+ const legal=(await api('/api/health')).registrationLegal;
+ check(clean(legal?.privacyVersion) && clean(legal.termsVersion) && legal.termsPath==='/terms.html' && legal.privacyPath==='/privacy.html','无法核验当期协议');
+ const agreement=await terms(official);
+ check(agreement.paragraphs.every(clean) && clean(agreement.version),'投稿条款无效');
+ return {caps,legal,agreement};
+}
 async function connect({bundle,receipt,source,confirm,credentials,log,api=request,seal=protect,
- review=false,confirmReview,configFile}) {
+ review=false,confirmReview,configFile,beforeCreate}) {
  check(bundle && receipt && clean(source) && source.length>=3 && source.length<=540,'请指定原工坊导出目录、私有回执路径和真实来源说明');
  const manifest=reviewedBundle(bundle), name=manifest.m.pet.name, digest=hash(manifest.manifestBytes);
  check(clean(name) && name.length<=40,'作品名称无效');
@@ -77,12 +86,8 @@ async function connect({bundle,receipt,source,confirm,credentials,log,api=reques
  let previous=fs.existsSync(receipt)?read(receipt):null;
  if (review) check(previous?.projectId && previous.origin===official && previous.manifestSha256===digest,
   '送审只能使用原私人草稿回执，不能新建作品');
- const caps=await probe(official);
+ const {caps,legal,agreement}=await submissionPolicy(api);
  check(manifest.assets.every(a=>fs.statSync(a.file).size===a.bytes && a.bytes>0 && a.bytes<=Math.min(33554432,caps.maxFileBytes)),'请检查九项素材大小');
- const legal=(await api('/api/health')).registrationLegal;
- check(clean(legal?.privacyVersion) && clean(legal.termsVersion) && legal.termsPath==='/terms.html' && legal.privacyPath==='/privacy.html','无法核验当期协议');
- const agreement=await terms(official);
- check(agreement.paragraphs.every(clean) && clean(agreement.version),'投稿条款无效');
  check(await confirm({name,source,legal,agreement,digest}),'已取消，没有登录或提交。');
  const cred=await credentials();
  check(cred.username && cred.password,'未输入主账号或密码');
@@ -119,6 +124,7 @@ async function connect({bundle,receipt,source,confirm,credentials,log,api=reques
    } else if(!previous && !grant.requestId) throw Error('原回执缺失，不能确认原号，停止建稿');
   }
   const existing=matchOwner(list,previous,name,digest);
+  if(!existing && !review && beforeCreate)await beforeCreate({list,catalog:()=>api('/api/pet-library/catalog',auth.token,{catalogProtocol:3})});
   let id=existing?.id;
   if(!['pending','approved'].includes(existing?.state)){
    if(grant){
@@ -164,6 +170,7 @@ async function connect({bundle,receipt,source,confirm,credentials,log,api=reques
   current.lastState=proof.state;
   current.revision=proof.revision;
   current.confirmed=proof.assets.map(a=>a.slot);
+  current.ownerVerified={id,revision:proof.revision,state:proof.state,checkedAt:proof.checkedAt};
   if(current.transfer){
    current.transfer.remoteState=proof.state;
    current.transfer.phase=proof.state==='draft'?'saved':'read-only';
@@ -203,7 +210,7 @@ async function promptOwner(options){
  }});
  console.log('学院作品号 '+proof.id+'  状态 '+proof.state+'  后台校验 '+proof.assets.length+'/9。公开上架须另行核验。');
 }
-async function interactive(options){
+async function withReceiptLock(options,run){
  check(options.receipt,'请指定私有回执文件');
  // Use an OS-local pipe as a process lock. Closing the console releases it.
  const lock=require('node:net').createServer(s=>s.destroy());
@@ -212,6 +219,7 @@ async function interactive(options){
   lock.once('error',()=>reject(Error('本机已有该投稿任务或无法加锁，请返回原窗口。')));
   lock.listen('\\\\.\\pipe\\huansip-owner-'+key,resolve);
  });
- try { await promptOwner(options); } finally { lock.close(); }
+ try { return await run(options); } finally { lock.close(); }
 }
-module.exports={interactive,connect,verify,matchOwner,protect,request};
+const interactive=options=>withReceiptLock(options,promptOwner);
+module.exports={interactive,connect,verify,matchOwner,protect,request,withReceiptLock,submissionPolicy};

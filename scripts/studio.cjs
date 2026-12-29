@@ -185,6 +185,7 @@ async function serve() {
 
   const outfits = new (require("./lib/class-outfit.cjs").ClassOutfits)(skins,drafts);
   const academyOutfits = new (require("./lib/academy-outfit.cjs").AcademyOutfits)(skins);
+  const submissions = new (require("./lib/academy-submit.cjs").AcademySubmission)(store);
   const results = new (require("./lib/agent-results.cjs").AgentResults)(agents,drafts,academyOutfits);
   const csrf = crypto.randomBytes(24).toString("hex"),
     capabilities = doctor(),
@@ -286,6 +287,23 @@ async function serve() {
       if (req.method === "POST" && stats) {
         const result = await insights.dispatch(stats[1], await readBody(req, 2048));
         return json(res, 200, result);
+      }
+      const academy=/^\/api\/academy\/v1\/(prepare|progress|save|review)$/.exec(route);
+      if(req.method==="POST"&&academy){
+        try{
+          if(req.headers.origin!=="http://127.0.0.1:"+port||req.headers["x-studio-client"]==="cli"||
+             !req.headers["content-type"]?.startsWith("application/json"))
+            fail("请由本人在生产台确认学院投稿",403);
+          return json(res,200,await submissions.dispatch(academy[1],await readBody(req,12288)));
+        }catch(e){
+          // A platform error body may contain account information. Keep it out of the UI.
+          if(e.academyRemote){
+            const reason=({401:"请核对本人授权有效期",403:"请联系平台核对权限",409:"请核对原稿版本",
+              413:"素材超过平台限制",429:"平台繁忙，请稍后再试"})[e.status]||"请在学院核对原稿状态";
+            e.message="学院 HTTP "+e.status+"，"+reason+"。保留本机回执，请勿重复建稿。";
+          }
+          e.academy=true;throw e;
+        }
       }
       const draft = /^\/api\/classroom\/([a-z]+)$/.exec(route);
       if (req.method === "POST" && draft) {
@@ -426,7 +444,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{agentDesk:1,agentResults:1,autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1,skinFitting:1,skinAnchors:1,classOutfits:1,classWishes:1,academyProgress:1,academyOutfits:1,skinRestore:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{academySubmission:1,agentDesk:1,agentResults:1,autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1,skinFitting:1,skinAnchors:1,classOutfits:1,classWishes:1,academyProgress:1,academyOutfits:1,skinRestore:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",
@@ -449,7 +467,7 @@ async function serve() {
         const request_id=crypto.randomUUID();
         const status=Number.isInteger(e.status) && e.status>=400 && e.status<=599 ? e.status : 400;
         const error=e.code || e instanceof SyntaxError ? "请检查操作参数、文件权限或可用空间" : e.message;
-        json(res,status,{error, request_id, ...(e.agent?{code:"AGENT_"+status}:e.insight ? {code:"PET_DATA_"+status} : e.skin ? {code:"SKIN_"+status} : {})});
+        json(res,status,{error, request_id, ...(e.academy?{code:"ACADEMY_"+status}:e.agent?{code:"AGENT_"+status}:e.insight ? {code:"PET_DATA_"+status} : e.skin ? {code:"SKIN_"+status} : {})});
       }
       else res.destroy();
     }

@@ -45,8 +45,8 @@ function client(config){
  if(!/^hsxy_pa_[A-Za-z0-9_-]{43}$/.test(config.token||''))throw Error('Missing this user’s production grant');
  let checked;
  const ready=()=>checked??=probe(u.origin).catch(e=>{checked=null;throw e});
- async function call(action,body){await ready();const r=await fetch(u.origin+'/api/pet-production/'+action,{method:body===undefined?'GET':'POST',redirect:'error',headers:{Authorization:'PetAgent '+config.token,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)}),j=await r.json();if(!r.ok||j.code!==0)throw Object.assign(Error(j.message||'Production request failed'),{status:r.status});return j.data;}
- return {origin:u.origin,call,ready,async upload(ticketId,file,source){const limits=await ready();const stat=fs.statSync(file);if(!stat.isFile()||stat.size>Math.min(32*1024*1024,limits.maxFileBytes)||fs.lstatSync(file).isSymbolicLink())throw Error('Upload a real file, <=32MB, without symlinks');const r=await fetch(u.origin+'/api/pet-production/upload?'+new URLSearchParams({ticketId}),{method:'PUT',redirect:'error',headers:{Authorization:'PetAgent '+config.token,'Content-Type':'application/octet-stream','Content-Length':String(stat.size),'X-Pet-Source':encodeURIComponent(source||'Reviewed local export')},body:fs.createReadStream(file),duplex:'half',signal:AbortSignal.timeout(125000)}),j=await r.json();if(!r.ok||j.code!==0)throw Object.assign(Error(j.message||'Upload not confirmed; query the original project'),{status:r.status});return j.data;}};
+ async function call(action,body){await ready();const r=await fetch(u.origin+'/api/pet-production/'+action,{method:body===undefined?'GET':'POST',redirect:'error',headers:{Authorization:'PetAgent '+config.token,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)}),j=await r.json();if(!r.ok||j.code!==0)throw Object.assign(Error(j.message||'Production request failed'),{status:r.status,academyRemote:true});return j.data;}
+ return {origin:u.origin,call,ready,async upload(ticketId,file,source){const limits=await ready();const stat=fs.statSync(file);if(!stat.isFile()||stat.size>Math.min(32*1024*1024,limits.maxFileBytes)||fs.lstatSync(file).isSymbolicLink())throw Error('Upload a real file, <=32MB, without symlinks');const r=await fetch(u.origin+'/api/pet-production/upload?'+new URLSearchParams({ticketId}),{method:'PUT',redirect:'error',headers:{Authorization:'PetAgent '+config.token,'Content-Type':'application/octet-stream','Content-Length':String(stat.size),'X-Pet-Source':encodeURIComponent(source||'Reviewed local export')},body:fs.createReadStream(file),duplex:'half',signal:AbortSignal.timeout(125000)}),j=await r.json();if(!r.ok||j.code!==0)throw Object.assign(Error(j.message||'Upload not confirmed; query the original project'),{status:r.status,academyRemote:true});return j.data;}};
 }
 async function uploadSlot(api,id,a,source,log=()=>{}){
    let ticket=await api.call('agent/reserve',{id:id,slot:a.slot}),previous;
@@ -61,7 +61,12 @@ async function uploadSlot(api,id,a,source,log=()=>{}){
    await api.upload(ticket.ticketId,a.file,source);
 }
 function reviewedBundle(bundle){
- const root=fs.realpathSync(bundle),manifestBytes=fs.readFileSync(path.join(root,'publication.json')),m=JSON.parse(manifestBytes);if(m.kind!=='hsxy-pet-publication'||m.protocol!==1||m.assets?.length!==9)throw Error('Use the complete nine-slot local studio export');
+ // The local project adapter supplies the same export bytes in memory. The CLI keeps using a directory.
+ const fromStudio=Buffer.isBuffer(bundle?.manifestBytes);
+ const root=fs.realpathSync(fromStudio?bundle.root:bundle);
+ const manifestBytes=fromStudio?bundle.manifestBytes:fs.readFileSync(path.join(root,'publication.json'));
+ const m=JSON.parse(manifestBytes);
+ if(m.kind!=='hsxy-pet-publication'||m.protocol!==1||m.assets?.length!==9)throw Error('Use the complete nine-slot local studio export');
  const slots=['egg','baby','juvenile','adult','ultimate','feeding','petting','bathing','evolution'];const assets=slots.map(slot=>{const a=m.assets.find(a=>a.slot===slot);if(!a||a.review?.state!=='approved')throw Error('Missing locally reviewed slot '+slot);const file=path.resolve(root,a.file);if(!file.startsWith(root+path.sep)||fs.lstatSync(file).isSymbolicLink()||!fs.realpathSync(file).startsWith(root+path.sep)||sha(fs.readFileSync(file))!==a.sha256)throw Error('Invalid artifact '+slot);return {...a,file};});
  return {m,slots,assets,manifestBytes};
 }

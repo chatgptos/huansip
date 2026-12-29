@@ -35,6 +35,7 @@ async function run(){
     execArgv:["--require",path.join(__dirname,"agent-results-offline.cjs")]});
   let browser,page;
   const errors=[];
+  const events=[];child.on("message",e=>{if(e.created||e.uploaded||e.sent)events.push(e);});
   try{
     const [{url}]=await once(child,"message",{signal:AbortSignal.timeout(35000)});
     assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -169,6 +170,45 @@ async function run(){
     await queue(projectId);
     await btn(page,"前往发布中心").click();
     await page.locator("#academy-projects .edition-summary").getByText("九项核对通过").waitFor();
+    const progress=page.locator(".academy-submit");
+    const owner=page.locator("dialog.academy-dialog[open]");
+    const confirm=async (step,button,snap)=>{
+      await btn(progress,step).click();
+      await owner.getByLabel("学院主账号").fill("本机隔离样例");
+      await owner.getByLabel("学院密码").fill(crypto.randomUUID());
+      const source=owner.getByLabel("素材来源和权属");
+      if(step==="准备存稿")await source.fill("原作品本机隔离演练，不对外发布");
+      else assert(await source.getAttribute("readonly")!==null);
+      const action=btn(owner,button);
+      assert(await action.isDisabled());
+      await owner.getByRole("checkbox").first().check();
+      assert(await action.isDisabled());
+      await owner.getByRole("checkbox").last().check();
+      if(snap)await shot(snap,owner);
+      await action.click();
+      await btn(owner,"完成").waitFor({timeout:35000});
+    };
+    await confirm("准备存稿","上传并保存私人草稿","10-private-login");
+    await owner.getByText(/回执中断/).waitFor();
+    assert.equal(events.filter(e=>e.uploaded).length,3);
+    await btn(owner,"完成").click();
+    await page.reload();
+    await queue(projectId);await btn(page,"前往发布中心").click();
+    await confirm("继续原稿","续传并回读");
+    await owner.getByText("已保存私人草稿").waitFor();
+    await shot("11-private-draft",owner);
+    assert.equal(new Set(events.filter(e=>e.uploaded).map(e=>e.uploaded)).size,9);
+    assert.equal(events.filter(e=>e.uploaded).length,9);
+    assert.equal(events.filter(e=>e.created).length,1);
+    assert(!events.some(e=>e.sent));
+    await btn(owner,"完成").click();
+    await page.setViewportSize({width:390,height:844});
+    await confirm("核对并送审","确认送审","12-review-mobile");
+    await owner.getByText(/已送审 · 等待审核/).waitFor();
+    assert.deepEqual(events.filter(e=>e.sent).map(e=>e.sent),events.filter(e=>e.created).map(e=>e.created));
+    await btn(owner,"完成").click();
+    await shot("13-submitted-mobile",progress);
+    console.log("PASS isolated Windows owner. 3rd ACK lost, reload, resume original ID, 9 unique uploads, authenticated verification, independent review.");
     await queue(projectId);
     await page.setViewportSize({width:390,height:844});
     await btn(page,"核对投稿结果").click();
@@ -197,6 +237,7 @@ async function run(){
   }catch(e){
     if(page){await page.screenshot({path:path.join(shots,"failure.png")}).catch(()=>{});
       console.error("UI",errors.slice(0,2),await page.locator("#notice").textContent({timeout:500}).catch(()=>""));}
+    if(page)console.error("DIALOG",await page.locator("dialog.academy-dialog[open] [role=status]").textContent({timeout:300}).catch(()=>"closed"));
     throw e;
   }finally{
     await browser?.close();

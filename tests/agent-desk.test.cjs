@@ -236,3 +236,51 @@ test("Class uses the 20 sent hashes and 20 transformed hashes, ignores edited, s
   assert.equal(readCount,4);
   assert.deepEqual(fs.readFileSync(drafts.file(task.id)),initial);
 });
+
+test("Studio Academy private handoff blocks changed terms, public duplicates and unintended review before a grant",async t=>{
+  const {s,p,version}=editionFixture(t);
+  const {AcademySubmission}=require("../scripts/lib/academy-submit.cjs");
+  const result=new AcademySubmission(s);
+  const {randomBytes}=require("node:crypto");
+  const cred=randomBytes(32).toString("hex"), requests=[];
+  const fixed={...version(),digest:media.sha(s.publicationRecord(p,s.publishedAssets(p)).bytes)};
+  let agreementVersion="1";
+  t.mock.method(globalThis,"fetch",async(url,req)=>{
+    const route=new URL(url).pathname;
+    requests.push(route);
+    const send=data=>Response.json({code:0,data});
+    if(route==="/api/pet-production/capabilities")return send({scopedAgentGrant:true,maxFileBytes:512,uploadQueue:"mysql"});
+    if(route==="/api/health")return send({registrationLegal:{termsPath:"/terms.html",privacyPath:"/privacy.html",termsVersion:"t",privacyVersion:"p"}});
+    if(route==="/api/pet-production/agreement"){
+      const policy={id:"pet-production-submission",version:agreementVersion,paragraphs:["隔离验证"]};
+      return send({...policy,sha256:media.sha(JSON.stringify(policy))});
+    }
+    if(route==="/api/auth/login")return send({token:cred});
+    assert.equal(req.headers.Authorization,"Bearer "+cred);
+    if(route==="/api/pet-production/owner/list")return send({projects:[],grants:[]});
+    if(route==="/api/pet-library/catalog")return send({pets:[{id:"public",name:p.name}]});
+    if(route==="/api/auth/logout")return send({});
+    throw Error("not intended");
+  });
+  assert.equal((await result.dispatch("progress",fixed)).state,"new");
+  await assert.rejects(result.dispatch("prepare",{...fixed,digest:media.sha("other")}));
+  assert.equal(requests.length,0);
+  const body=async()=>({...fixed,ticket:(await result.dispatch("prepare",fixed)).ticket,source:"本人测试素材",
+    username:"isolated",password:randomUUID(),accepted:true,confirmed:true});
+  const before=await body();
+  await assert.rejects(result.dispatch("review",before));
+  await assert.rejects(result.dispatch("save",{...before,accepted:false}));
+  await assert.rejects(result.dispatch("save",{...before,confirmed:false}));
+  await assert.rejects(result.dispatch("save",{...before,source:"Bearer "+randomUUID()}));
+  agreementVersion="2";
+  await assert.rejects(result.dispatch("save",before),/条款/);
+  assert(!requests.includes("/api/auth/login"));
+  const valid=await body();
+  await assert.rejects(result.dispatch("save",valid),/同名/);
+  await assert.rejects(result.dispatch("save",valid),/确认已失效/);
+  assert.equal(requests.filter(v=>v==="/api/auth/login").length,1);
+  assert.equal(requests.at(-1),"/api/auth/logout");
+  assert(!requests.some(v=>/grant|create|submit|upload/.test(v)));
+  assert.equal(fs.readdirSync(result.dir).length,0);
+  assert.equal(valid.password,"");
+});

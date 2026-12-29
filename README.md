@@ -1,6 +1,8 @@
 # huansip · 幻兽制作台
 
-**[下载 0.9.0-rc.1 Windows 单任务协作候选包](releases/s5/README.md)** · [公开操作规范](https://raw.githubusercontent.com/chatgptos/huansip/c770ebf11940f21b6a8e280f8b9debe211a4e811/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/c770ebf11940f21b6a8e280f8b9debe211a4e811/references/agent-v1.json)。本地客户端配对试用，平台账号按原权限处理。
+**[下载 Windows 版幻兽生产台](releases/s5/README.md)** · [公开操作规范](https://raw.githubusercontent.com/chatgptos/huansip/179a6753bb5bf85b26f39b939d546663487bb307/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/179a6753bb5bf85b26f39b939d546663487bb307/references/agent-v1.json)。本地客户端配对试用，平台账号按原权限处理。
+
+**学院私人投稿**　在「发布中心 → 幻兽学院」选作品，点「核对投稿素材 → 准备存稿」。中途断线请用原机的「继续原稿」。送审需本人再次确认。已有公开作品请先查原号。[操作与回执](references/agent-submission.md)
 
 **S5 · 单项协作试用**　在「AI接入」分别配对图片或视频助手，原作「AI任务」可按项授权。支持收回、暂停和本机审核。[操作与授权](references/agent-desk.md) · [机器契约](references/agent-v1.json)。仅在本人信任的制作电脑使用。
 

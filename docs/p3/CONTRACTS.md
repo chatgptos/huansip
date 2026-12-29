@@ -1,5 +1,7 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+**S5 · P3-05 学院本人操作**　本机同源 UI 走 POST `/api/academy/v1/{progress,prepare,save,review}`，沿用会话防伪校验。progress 只读本机断点。prepare 核对 projectId、publication、revision 和 digest，绑定本版及协议，签发十分钟单次确认。save 验密、核对同名、目录和原号，复用 owner、DPAPI 和原上传器。review 仅接受已回读原号 workId 并再次校验原稿修订与摘要。两次操作分别要求 accepted 和 confirmed。响应仅提供结果与进度，不返回登录会话或投稿授权。错误码 ACADEMY_ 加 HTTP 状态，附 request_id。Agent 和普通 CLI 不能代按此入口。原 owner 命令保留。
+
 **S5 · /api/agents/v1。** prepare 定位当前本机入库版。result 只读账号下 20 图转码映射或学院 9 项同版摘要。五分钟内 share 引用同源预览及交付授权列表，unshare 可撤回。平台号与审核意见不进入 agent-inbox。暂停、改版、过期会停止分享。无外站写权限。
 
 **S5 汇总授权。** 同源主理人 POST /api/agents/v1/references 只给当前项目列出同站、已关联且当前发布可见的读数。assign 可选 reference 绑定本次读取和指标，服务端重查快照。没有原始文本和用户字段。选中则在授权任务有效期内可由对应身份领取，收回或交回即移除授权所带的摘要，既有数据中心记录按原规则留存。
