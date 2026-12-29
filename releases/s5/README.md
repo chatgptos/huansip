@@ -1,8 +1,15 @@
-# 幻兽生产台 · 0.9.0-rc.2
+# 幻兽生产台 · 0.9.0-rc.3
 
-[下载 Windows 候选包](huansip-0.9.0-rc.2-ee36b58bc56d.zip) · [SHA-256](SHA256SUMS) · [AI 规则](https://raw.githubusercontent.com/chatgptos/huansip/ee36b58bc56d49d8011ce7a7f5d0449973058f7b/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/ee36b58bc56d49d8011ce7a7f5d0449973058f7b/references/agent-v1.json)
+[下载 Windows 候选包](huansip-0.9.0-rc.3-b0d017853876.zip) · [SHA-256](SHA256SUMS) · [AI 规则](https://raw.githubusercontent.com/chatgptos/huansip/b0d01785387620c96b00d832aa35b4facbebbccb/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/b0d01785387620c96b00d832aa35b4facbebbccb/references/agent-v1.json)
 
-程序 `ee36b58bc56d49d8011ce7a7f5d0449973058f7b`，3,637,169 字节。原 13121 和作品库继续使用。两台电脑分别安装，工作区和配对身份分别保管。
+程序 `b0d01785387620c96b00d832aa35b4facbebbccb`，3,646,560 字节。原 13121 和作品库继续使用。两台电脑分别安装，工作区和配对身份分别保管。
+
+## 把同一只宠物交给多位助手
+
+1. 打开原作的「AI任务」。有两项以上就绪且已配对时，点击「批量分工」。可一次选 2 至 20 项。没有可选任务时，先配对助手、审核参考图。学院先审核成年定稿，Class 先审核基础 Lv.10。
+2. 勾选要做的图和视频，确认对应助手与时限，分别复制指令。助手按批次逐项接手。中断后使用原批次及配对身份，先看原进度。「查看分工」可重新复制或收回未交付任务。
+3. 点「协作贡献」选助手，查待审核、通过、退回和本版采用的素材。点「审核」看原图和视频。已有退回时可安排返工，原文件留存。
+4. 作品在本机入库后，可在全部助手的「交回」下预览并复制本版制作动态。复制只写入本机剪贴板，不自动发帖或发放积分。
 
 ## 从本机作品到平台
 
@@ -15,9 +22,9 @@
 
 1. 沿用 Node.js 22+、Python 3.10+ 和 Pillow，视频沿用 FFmpeg 和 FFprobe，原浏览器功能沿用 Edge。DeepSeek Harness 为可选接入。
 2. 核对 ZIP 摘要，解压至新的短目录，例如 `D:\HS\S5`。在「启动生产台.cmd」旁设置 `workbench.local.json`，示例 `{"workspace":"D:/MyWorkshop/.pet-production"}`，替换为本机原有 studio.json 所在目录。保留旧版本。
-3. 待原任务结束再退出旧服务，双击「启动生产台.cmd」。不要让多个版本同时写同一目录。在[本机状态](http://127.0.0.1:13121/api/health)核对 0.9.0-rc.2、程序提交及 agentDesk、agentResults、academySubmission 均为 1。
-4. 需要回退时，先收回全部待交回的单项任务，待其他任务保存后退出新版，再启动旧版。保留两边工作记录和未审核文件。暂停不会停止外部制作工具，需由使用者自行停止外部任务。
-5. [上一候选版 0.9.0-rc.1](huansip-0.9.0-rc.1-c770ebf11940.zip) 保留。回退不撤销站点已受理的请求。已保存的新版本草稿与本机回执请保留，用本版恢复，勿重复投稿。
+3. 待原任务结束再退出旧服务，双击「启动生产台.cmd」。不要让多个版本同时写同一目录。在[本机状态](http://127.0.0.1:13121/api/health)核对 0.9.0-rc.3、程序提交及 agentDesk、agentResults、academySubmission、agentBatches、agentContributions 均为 1。
+4. 需要回退时，先收回未交付的批次与单项任务，待其他任务保存后退出新版，再启动旧版。保留两边工作记录和未审核文件。暂停不会停止外部制作工具，需由使用者自行停止外部任务。
+5. [上一候选版 0.9.0-rc.2](huansip-0.9.0-rc.2-ee36b58bc56d.zip) 和 [0.9.0-rc.1](huansip-0.9.0-rc.1-c770ebf11940.zip) 保留。回退不撤销站点已受理的请求。已保存的新版本草稿与本机回执请保留，用本版恢复，勿重复投稿。
 
 ## 第一次分配
 
