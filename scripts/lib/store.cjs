@@ -365,6 +365,9 @@ class Studio {
         (!input.identityConfirmed || !input.qualityConfirmed)
       )
         fail("请确认身份一致和原尺寸画质");
+      // A later local review must not resurrect an old authorization.
+      if(input.state==="rejected" && p.published?.assetIds.includes(a.id))
+        for(const j of p.jobs)if(j.agent)delete j.agent.receipt;
       a.review = {
         state: input.state,
         note,
@@ -394,6 +397,7 @@ class Studio {
       for (const a of selected)
         if (media.sha(fs.readFileSync(this.assetFile(p, a))) !== a.sha256)
           fail("已审素材发生变动，请重新审核", 409);
+      for(const j of p.jobs)if(j.agent)delete j.agent.receipt;
       p.status = "published";
       p.published = {
         id: uid(),
@@ -411,6 +415,7 @@ class Studio {
   }
   unpublish(id, input) {
     return this.change(id, input.revision, (p) => {
+      for(const j of p.jobs)if(j.agent)delete j.agent.receipt;
       p.status = "draft";
       return { type: "unpublished-local", note: text(input.note, 500) };
     });

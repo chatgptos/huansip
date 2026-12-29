@@ -223,6 +223,29 @@ class ClassDrafts {
     } finally { if (!running) unlock(); }
   }
 
+  // Read one original task. Class transcodes uploads, so the server mapping
+  // must match received hashes, not the original file hashes.
+  async editionProgress(digest, slots) {
+    if(this.batch.running||this.batch.pending) throw Error("请等待 Class 当前批次完成");
+    const unlock=this.lock();
+    try {
+      const owner=await this.author(false), key=this.key(owner,digest);
+      if(!fs.existsSync(this.file(key))) throw Error("当前账号没有这组图片的上传记录，请核对发布中心的账号和原稿。");
+      const task=this.read(key);
+      if(task.owner!==owner||task.digest!==digest||!task.projectId||slots.length!==20||
+         !slots.every(slot=>hex.test(task.received?.[slot]))||new Set(Object.values(task.received)).size!==20)
+        throw Error("原任务尚未核齐 20 项回执，请先从发布中心回读原稿。");
+      const p=await this.api.detail(task.projectId);
+      if(await this.author(false)!==owner||p?.id!==task.projectId||!mapped(task,p)||
+         !Object.entries(task.fields).every(([k,v])=>p.draft[k]===v))
+        throw Error("Class 原稿或 20 张图片已变化，请查看原作品。");
+      let state=p.review_status;
+      if(state==="published" && !(p.live===true&&p.visibility==="published"&&p.draft.version_id))
+        state="unconfirmed";
+      return {workId:task.projectId,revision:p.revision,state};
+    } finally { unlock(); }
+  }
+
   async refresh({ task: id }) {
     const release = this.lock();
     try {

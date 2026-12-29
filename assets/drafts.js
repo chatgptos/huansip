@@ -153,7 +153,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
       : "暂无作品。请配置 class-sources.local.json 或在制作台创建 Class 作品。") + warnings.join(" / ");
   }
   select.onchange = clear;
-  click("#class-reload", list);
+  click("#class-reload",async()=>{await list();initialized=true;});
   for (const [selector, kind] of [["#class-dir", "directory"], ["#class-zip", "zip"]]) {
     click(selector, async () => {
       const choice = await call("choose", { kind });
@@ -365,7 +365,11 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
     await batchStatus();
   }
   $("#batch-area").ontoggle=()=>{
-    if($("#batch-area").open) batches().catch(e=>message(e.message,true));
+    if($("#batch-area").open){
+      if(!initialized&&!$("#batch-items").childElementCount)
+        $("#batch-info").textContent="当前只读入所选作品。如需载入其他本地作品，请先点「刷新目录」。";
+      batches().catch(e=>message(e.message,true));
+    }
     else clearTimeout(batchTimer);
   };
   history.onchange=()=>run(()=>batchStatus());
@@ -475,7 +479,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
     };
   }
 
-  async function academy() {
+  async function academy(chosen) {
     const panel = $("#academy-projects");
     panel.replaceChildren();
     const health = await api("/api/health");
@@ -516,6 +520,15 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
         row.append(download);
       }
       card.append(row, el("p", "本机项目 " + p.id + (p.status==="published" && p.published ? " · 本机版本 " + p.published.version : " · 制作中")),local);
+      if(chosen?.id===p.id){
+        panel.prepend(card);
+        const result=await api("/api/projects/"+p.id+"/academycheck",{revision:chosen.revision});
+        renderCheck(local,p,result);
+        local.hidden=false;
+        const toggle=row.querySelector("[aria-expanded]");
+        if(toggle){toggle.textContent="收起核对";toggle.setAttribute("aria-expanded","true");}
+        continue;
+      }
       panel.append(card);
     }
     if (!panel.childElementCount) panel.append(el("p", "当前工作区还没有学院作品。", { class: "empty" }));
@@ -591,12 +604,25 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
     }, rows.some(t => !["saved", "failed", "interrupted"].includes(t.state)) ? 900 : 6000);
   }
   click("#class-jobs", tasks);
+  let requested;
+  function focus(p,ready){
+    if(working)throw Error("发布中心正在处理另一项操作，请稍后再试。");
+    if(ready.platform==="classroom" && pack && (pack.digest!==ready.digest||pack.id!==ready.source) &&
+       Object.entries(pack.fields).some(([k,v])=>form.elements[k].value!==v))
+      throw Error("发布中心有正在编辑的资料，请先处理原稿。");
+    requested={p,ready};
+    $("#publish-platform").value=ready.platform;
+    document.querySelector("#draft-center").click();
+    window.scrollTo(0,0);
+  }
   async function show() {
+    const choice=requested;
+    requested=null;
     const isClass = $("#publish-platform").value === "classroom";
     $("#class-area").hidden = !isClass;
     $("#academy-area").hidden = isClass;
     clearTimeout(polling);
-    if (!isClass) return academy();
+    if (!isClass) return academy(choice?.p);
     if (!initialized) {
       // A running single-draft server may still serve the updated assets from disk.
       const health = await api("/api/health");
@@ -605,11 +631,24 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
       $("#batch-area").hidden = !batchesAvailable;
       $("#single-service").hidden = batchesAvailable;
       $("#class-zip").textContent = batchesAvailable ? "选 ZIP（可多选）" : "选 ZIP";
-      await list();
-      initialized = true;
+      if(!choice&&!pack){await list();initialized=true;}
+      else if(choice)$("#source-info").textContent="正从本机入库版读取协作素材…";
+    }
+    if(choice){
+      const {p,ready}=choice;
+      return run(async()=>{
+        if(!Array.from(select.options).some(o=>o.value===ready.source))
+          select.add(el("option",p.name+" · 本机作品库",{value:ready.source}));
+        const keepEdits=pack?.digest===ready.digest&&pack.id===ready.source;
+        select.value=ready.source;
+        if(!keepEdits)await preview();
+        if(pack?.digest!==ready.digest){clear();throw Error("入库版本已经变化，请回作品重新核对。");}
+        $("#source-info").textContent="本机 R"+p.published.version+" · 已核对本次协作素材。请核对账号和资料后保存私人草稿。";
+        await tasks();
+      });
     }
     if ($("#batch-area").open) await batches(history.value);
     await tasks();
   }
-  return { show };
+  return { show, focus };
 };

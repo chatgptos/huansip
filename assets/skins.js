@@ -712,7 +712,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     if(items.length===6)grid.classList.add("six");
     return grid;
   }
-  function academyOutfit(v,r,readOnly=false){
+  function academyOutfit(v,r,readOnly=false,lookup){
     const args=readOnly?{}:{id:v.id,revision:r.revision},stamp=serial;
     const title=readOnly?"我的学院投稿":"学院装扮投稿";
     const dialog=el("dialog",null,{class:"ward-dialog wardrobe-post hs-ward-post","aria-label":title});
@@ -734,7 +734,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
       dialog.append(node("strong","",v.pet+"  ·  "+v.name+"  /  "+label+"  ·  本机 v"+r.revision),grid);
     }else dialog.classList.add("ward-projects");
     dialog.append(panel,status,actions);
-    (readOnly?document.querySelector("#academy-area"):root).append(dialog);
+    (lookup?document.body:readOnly?document.querySelector("#academy-area"):root).append(dialog);
     dialog.showModal();
     const disconnect=()=>{if(session)send("hsclose").catch(()=>{});session=null;};
     const leave=()=>dialog.close();
@@ -809,10 +809,15 @@ window.skinPanel=function({api,el,src,projects,openProject}){
       };
       for(const p of items){
         const original=card(p);
+        if(lookup && p.images===5 && p.videos===4)original.append(command("与本机版本核对",async()=>{
+          note("正在核对原作编号、版本与 9 份素材…");
+          const result=await lookup.read(session,p.id);
+          if(live()){dialog.close();lookup.show(result);}
+        }));
         for(const outfit of p.outfits)original.append(card(outfit,true));
         panel.append(original);
       }
-      note("最近 "+items.length+" 个学院原作及当前装扮，最多显示 20 个原作。");
+      note(lookup?"请选择「"+lookup.name+"」对应的完整原稿。只核对状态，不改变投稿。":"最近 "+items.length+" 个学院原作及当前装扮，最多显示 20 个原作。");
     }
     function show(items,picked){
       if(!live())return;
@@ -1329,5 +1334,5 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     bulk.onchange=()=>{assign([...bulk.files]);bulk.value="";};
     draw();m.dialog.showModal();
   }
-  return {show,hide,select,academyProgress:()=>academyOutfit(null,null,true)};
+  return {show,hide,select,academyProgress:lookup=>academyOutfit(null,null,true,lookup)};
 };

@@ -1,5 +1,7 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+**S5 · /api/agents/v1。** prepare 定位当前本机入库版。result 只读账号下 20 图转码映射或学院 9 项同版摘要。五分钟内 share 引用同源预览及交付授权列表，unshare 可撤回。平台号与审核意见不进入 agent-inbox。暂停、改版、过期会停止分享。无外站写权限。
+
 **S5 汇总授权。** 同源主理人 POST /api/agents/v1/references 只给当前项目列出同站、已关联且当前发布可见的读数。assign 可选 reference 绑定本次读取和指标，服务端重查快照。没有原始文本和用户字段。选中则在授权任务有效期内可由对应身份领取，收回或交回即移除授权所带的摘要，既有数据中心记录按原规则留存。
 
 **S5 · huansip.agent.v1。** 原工作台提供本机 GET /api/agents/v1/guide 和 /progress，主理人同源 CSRF POST /api/agents/v1/{assign,revoke,pause,resume}。客户端 [CLI 和受限工具](../../references/agent-desk.md) 仅操作匹配身份、项目、授权、角色与参考版本的一项原任务。[机器契约](../../references/agent-v1.json)。本机配对文件在作品和安装目录外，停用时递增工作区授权版本。重放同一产物不重复入库。只授一项本地交付，无公开写权限。

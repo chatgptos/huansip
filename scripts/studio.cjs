@@ -185,6 +185,7 @@ async function serve() {
 
   const outfits = new (require("./lib/class-outfit.cjs").ClassOutfits)(skins,drafts);
   const academyOutfits = new (require("./lib/academy-outfit.cjs").AcademyOutfits)(skins);
+  const results = new (require("./lib/agent-results.cjs").AgentResults)(agents,drafts,academyOutfits);
   const csrf = crypto.randomBytes(24).toString("hex"),
     capabilities = doctor(),
     mime = {
@@ -300,12 +301,14 @@ async function serve() {
         const updated=p.revision!==Number(url.searchParams.get("revision"));
         return json(res,200,{roster:agents.roster(),project:updated?store.status(p):null});
       }
-      const ownerCommand=/^\/api\/agents\/v1\/(assign|revoke|pause|resume|references)$/.exec(route);
+      const ownerCommand=/^\/api\/agents\/v1\/(assign|revoke|pause|resume|references|prepare|result|share|unshare)$/.exec(route);
       if(req.method==="POST" && ownerCommand){
         try{
           if(req.headers.origin!=="http://127.0.0.1:"+port||req.headers["x-studio-client"]==="cli")
             fail("仅限本人在生产台管理协作授权",403);
           const body=await readBody(req,2048);
+          if(["prepare","result","share","unshare"].includes(ownerCommand[1]))
+            return json(res,200,await results.dispatch(ownerCommand[1],body));
           if(ownerCommand[1]==="references")return json(res,200,{choices:insights.agentChoices(store.read(body.projectId))});
           return json(res,200,agents.owner(ownerCommand[1],body,insights));
         }catch(e){e.agent=true;throw e;}
@@ -423,7 +426,7 @@ async function serve() {
         return json(res, 200, store.status(result));
       }
       if (req.method === "GET" && route === "/api/health")
-        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{agentDesk:1,autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1,skinFitting:1,skinAnchors:1,classOutfits:1,classWishes:1,academyProgress:1,academyOutfits:1,skinRestore:1} });
+        return json(res, 200, { status: "ok", kind: "local-pet-production", build, version:build.version, capabilities:{agentDesk:1,agentResults:1,autoWorker:1,upload:1,classDrafts:1,classBatches:1,classPreflight:1,academyCheck:1,petInsights:1,skins:1,skinTransfer:1,skinFitting:1,skinAnchors:1,classOutfits:1,classWishes:1,academyProgress:1,academyOutfits:1,skinRestore:1} });
       const targets = {
         "/": "studio.html",
         "/studio.js": "studio.js",

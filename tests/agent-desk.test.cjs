@@ -119,3 +119,120 @@ test("scoped Harness restricts tools and never accepts an Agent-provided key pat
   assert.equal((await b.run("agent-work",args)).state,"active");
   assert.equal(d.inbox(key).items[0].state,"active");
 });
+
+const {AgentResults}=require("../scripts/lib/agent-results.cjs");
+const {randomUUID}=require("node:crypto");
+const {ClassDrafts}=require("../scripts/lib/class-drafts.cjs");
+const {AcademyOutfits}=require("../scripts/lib/academy-outfit.cjs");
+function editionFixture(t,target="academy"){
+  const fixture=setup(t,target), {s,d,id,file,issue,key}=fixture;
+  const grant=issue();
+  d.work(key,id,grant);
+  t.mock.method(media,"validateClassroom",()=>{});
+  t.mock.method(media,"probe",(f,kind)=>({sha256:media.sha(fs.readFileSync(f)),bytes:fs.statSync(f).size,
+    extension:kind==="video"?".mp4":".png",width:1024,height:1024,alpha:true,audio:["aac"]}));
+  for(const j of s.read(id).jobs){
+    fs.writeFileSync(file,j.slot);
+    if(j.agent)d.deliver(key,id,grant,file);
+    else s.attach(id,{kind:j.kind,slot:j.slot,jobId:j.id},file);
+    s.review(id,{assetId:s.read(id).assets.at(-1).id,state:"approved",note:"fixture",identityConfirmed:true,qualityConfirmed:true});
+  }
+  const p=s.publish(id,{});
+  const version=()=>({projectId:id,revision:s.read(id).revision,publication:p.published.id});
+  return {...fixture,grant,p,version};
+}
+test("an Academy submission must match owner, original, revision and every asset before sharing a scoped result",async t=>{
+  const {s,d,id,p,key,key2,grant,version}=editionFixture(t);
+  const hs=new AcademyOutfits({}), results=new AgentResults(d,null,hs);
+  const workId=randomUUID(), session=randomUUID(), row={id:workId,name:p.name,revision:3,state:"approved",images:5,videos:4,outfits:[]};
+  hs.sessions.set(session,{id:session,local:null,token:randomUUID()});
+  t.after(()=>clearTimeout(hs.sessions.get(session)?.timer));
+  const proof={...row,assets:Object.fromEntries(p.assets.map(v=>[v.slot,{bytes:v.bytes,sha256:v.sha256}]))};
+  t.mock.method(globalThis,"fetch",async (url,opt)=>{
+    assert.equal(opt.method,"POST");
+    const route=new URL(url).pathname;
+    assert.ok(["/api/pet-production/creator/projects","/api/pet-production/owner/detail"].includes(route));
+    return Response.json({code:0,data:route.endsWith("projects")?{items:[row]}:proof});
+  });
+  const read=(extra={})=>results.dispatch("result",{...version(),session,workId,...extra});
+  await assert.rejects(read({session:randomUUID()}));
+  await assert.rejects(read({workId:randomUUID()}));
+  proof.assets.feeding.bytes++;
+  await assert.rejects(read());
+  proof.assets.feeding.bytes--;
+  proof.revision++;await assert.rejects(read());proof.revision--;
+  const before=s.publicationRecord(p,s.publishedAssets(p)).bytes;
+  const ok=await read();
+  assert.equal(ok.state,"approved");
+  assert.equal(d.inbox(key).items[0].platformResult,undefined);
+  const share=(more={})=>results.dispatch("share",{...version(),grants:[grant],ticket:ok.ticket,confirm:true,...more});
+  await assert.rejects(share({grants:[grant,randomUUID()]}));
+  await assert.rejects(share({confirm:false}));
+  await assert.rejects(share({ticket:randomUUID()}));
+  await share({state:"published",workId:randomUUID()});
+  const delivered=d.inbox(key).items[0].platformResult;
+  assert.equal(delivered.state,"approved");
+  assert.deepEqual(Object.keys(delivered).sort(),["checkedAt","localVersion","platform","state","until"]);
+  assert.equal(d.inbox(key2).items.length,0);
+  await assert.rejects(share());
+  const after=s.read(id);
+  assert.deepEqual(s.publicationRecord(after,s.publishedAssets(after)).bytes,before);
+  await results.dispatch("unshare",{...version(),grants:[grant]});
+  assert.equal(d.inbox(key).items[0].platformResult,undefined);
+  row.state="published";row.petId="bamboo-r1";
+  const published=await read();
+  assert.equal(published.state,"published");
+  d.owner("pause",{});d.owner("resume",{});
+  await assert.rejects(share({ticket:published.ticket}));
+  await share({ticket:(await read()).ticket});
+  assert.equal(d.inbox(key).items[0].platformResult.state,"published");
+  d.owner("pause",{});d.owner("resume",{});
+  assert.equal(d.inbox(key).items[0].platformResult,undefined);
+  await share({ticket:(await read()).ticket});
+  s.publish(id,{});
+  assert.equal(d.inbox(key).items[0].platformResult,undefined);
+});
+test("Class uses the 20 sent hashes and 20 transformed hashes, ignores edited, stale, wrong-account or non-live versions",async t=>{
+  const {s,d,id,p,key,grant,version}=editionFixture(t,"classroom");
+  let owner=media.sha("fixture"),readCount=0;
+  const remote={id:"a".repeat(32),revision:2,review_status:"published",live:false,visibility:"published",
+    draft:{name:p.name,version_id:"B",images:{},outfits:{academy:{}}}};
+  const drafts=new ClassDrafts(s.home,{identify:async()=>({owner}),detail:async target=>{
+    assert.equal(target,remote.id);readCount++;return remote;
+  }});
+  drafts.owner=owner;
+  const results=new AgentResults(d,drafts);
+  const prepared=await results.dispatch("prepare",version());
+  const received={};
+  for(const asset of p.assets){
+    const [g,i]=asset.slot.split("-");
+    (g==="base"?remote.draft.images:remote.draft.outfits.academy)[i]=received[asset.slot]=media.sha(asset.sha256);
+  }
+  const digest=prepared.digest;
+  t.mock.method(drafts.source,"validate",async()=>({digest}));
+  const read=()=>results.dispatch("result",version());
+  await assert.rejects(read());
+  const task={id:drafts.key(owner,digest),target:"classroom",digest,owner,received,projectId:remote.id,fields:{name:p.name}};
+  fs.mkdirSync(drafts.dir,{recursive:true});
+  drafts.write(task,"saved");
+  const initial=fs.readFileSync(drafts.file(task.id));
+  assert.equal((await read()).state,"unconfirmed");
+  remote.live=true;
+  const good=await read();
+  assert.equal(good.state,"published");
+  results.previews.get(id).expires=Date.now()-1;
+  const share=(ticket)=>results.dispatch("share",{...version(),confirm:true,ticket,grants:[grant]});
+  await assert.rejects(share(good.ticket));
+  remote.draft.images[1]=received["base-10"];
+  await assert.rejects(read());
+  remote.draft.images[1]=received["base-1"];
+  const latest=await read();
+  await share(latest.ticket);
+  assert.equal(d.inbox(key).items[0].platformResult.state,"published");
+  s.change(id,undefined,p=>{p.jobs.find(j=>j.agent).agent.receipt.until=new Date(0).toISOString();return {type:"expire"};});
+  assert.equal(d.inbox(key).items[0].platformResult,undefined);
+  owner=media.sha("another");
+  await assert.rejects(read());
+  assert.equal(readCount,4);
+  assert.deepEqual(fs.readFileSync(drafts.file(task.id)),initial);
+});

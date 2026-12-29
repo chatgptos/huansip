@@ -136,6 +136,7 @@
   }
   const skins = window.skinPanel({api, el, src, projects:()=>state.projects, openProject});
   const agents=window.agentPanel({api,el,button,copy,load,message,project,openProject,viewAsset,src,
+    academyProgress:skins.academyProgress,goToDraft:(p,ready)=>drafts.focus(p,ready),
     getState:()=>state,inQueue:()=>tab==="jobs"&&!!project()&&!$("#panel").closest("[hidden]"),redraw:renderDetail});
   const openSkins = (p, pack=false) => {
     skins.select(p, pack);

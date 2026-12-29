@@ -88,6 +88,8 @@ class AgentDesk {
     for(const p of this.store.list())for(const j of p.jobs){
       if(j.agent?.workerId!==w.id)continue;
       const row=summary(p,j);
+      const shared=require("./agent-results.cjs").sharedResult(p,j,paused,epoch);
+      if(shared)row.platformResult=shared;
       if(held(j)&&j.agent.epoch!==epoch)row.state="stopped";
       items.push(row);
     }

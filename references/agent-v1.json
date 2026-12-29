@@ -79,6 +79,7 @@
   },
   "feedback": {
     "local": "agent-inbox",
+    "platformResult": "Optional snapshot in agent-inbox, owner selected after matching all 9 or 20 assets. Fields: platform, localVersion, state, checkedAt, until. No remote access; expires in 1 hour.",
     "remote": "optional owner-selected work aggregate at claim only",
     "points": "not-issued"
   }

@@ -1,5 +1,5 @@
 // The existing AI queue hosts scoped collaborations. No second client or credentials in the page.
-window.agentPanel=function({api,el,button,copy,load,message,project,openProject,viewAsset,src,getState,inQueue,redraw}){
+window.agentPanel=function({api,el,button,copy,load,message,project,openProject,viewAsset,src,getState,inQueue,redraw,goToDraft,academyProgress}){
   const desk=()=>getState()?.agentDesk;
   const owner=(action,body={})=>api("/api/agents/v1/"+action,body);
   const kind=k=>k==="video"?"视频":"图片";
@@ -137,6 +137,76 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
       if(asset)box.append(button("查看产物",()=>viewAsset(p,asset),"agent-action"));
     }
   }
+  const outcomes={draft:"私人草稿",uploading:"上传中",ready:"已备齐，待送审",pending:"待审核",preview:"预约预览",
+    approved:"审核通过，尚未确认上架",published:"已上架",rejected:"已退回",withdrawn:"已下架",unconfirmed:"尚未确认上架"};
+  const version=p=>({projectId:p.id,revision:p.revision,publication:p.published.id});
+  function showResult(p,r){
+    if(project()!==p||!inQueue())return;
+    const d=modal("投稿核对结果"), rows=el("div",null,{class:"agent-recipients"});
+    const title=el("div",null,{class:"agent-receipt"});
+    const cover=p.assets.find(a=>p.published.assetIds.includes(a.id)&&["adult","base-10"].includes(a.slot));
+    if(cover)title.append(el("img",null,{src:src(p,cover),alt:""}));
+    const summary=el("div");
+    summary.append(el("span",(r.platform==="classroom"?"Class":"幻兽学院")+" · 本机 R"+r.version+" · 平台修订 "+r.revision),
+      el("strong",p.name+" · "+outcomes[r.state]),el("span",r.total+" 项素材已核对　"+new Date(r.checkedAt).toLocaleString()));
+    title.append(summary);
+    d.append(title,el("p","作品号　"+r.workId,{class:"agent-work-id"}));
+    const foot=el("footer");
+    foot.append(button("仅本人查看",()=>d.close()));
+    if(!desk().paused){
+      const send=button("分享状态 1 小时",async()=>{
+        const grants=Array.from(rows.querySelectorAll("input:checked"),n=>n.value);
+        if(!grants.length)throw Error("请勾选本次要告知的助手。");
+        await owner("share",{...version(p),confirm:true,ticket:r.ticket,grants});
+        d.close();await load();message("状态已分享，可在本作 AI 任务里撤回。");
+      },"primary");
+      send.disabled=true;
+      rows.onchange=()=>{send.disabled=!rows.querySelector("input:checked");};
+      for(const grant of r.contributors){
+        const j=p.jobs.find(j=>j.agent?.id===grant),a=p.assets.find(a=>a.id===j.agent.assetId);
+        const line=el("label"),name=el("span"),box=el("input",null,{type:"checkbox",value:grant});
+        name.append(el("strong",j.agent.name+" · "+j.agent.workerId.slice(0,8)),el("span",j.label));
+        line.append(box);
+        if(a.kind==="image")line.append(el("img",null,{src:src(p,a),alt:""}));
+        else line.append(el("span","▶",{class:"agent-video-mark","aria-label":"视频"}));
+        line.append(name);rows.append(line);
+      }
+      d.append(el("strong","可选 · 告知本版的协作助手"),rows,
+        el("p","只分享本次状态、平台、本机版本和核对时间。作品号、账号和审核意见仅本人可见。",{class:"agent-subtitle"}));
+      foot.append(send);
+    }else d.append(el("p","已暂停协作。恢复后请重新核对。"));
+    d.append(foot);
+  }
+  function results(root,p,ready){
+    const selected=ready.filter(a=>p.status==="published"&&p.published?.assetIds.includes(a.id));
+    if(!selected.length)return;
+    const box=el("section",null,{class:"agent-outcomes","aria-label":"本版投稿"});
+    const title=el("div"),tools=el("div",null,{class:"agent-tools"});
+    const cls=p.target==="classroom", site=cls?"Class":"学院", complete=cls||p.published.assetIds.length===9;
+    title.append(el("strong",site+" · 本机 R"+p.published.version+" 已采用 "+selected.length+" 份协作素材"),
+      el("p",complete?"从发布中心保存草稿。已有原稿可直接核对，本机入库不会自动发布。":"图片版保留在本机。补齐四段视频并重新入库后可核对投稿。"));
+    tools.append(button("前往发布中心",async()=>{
+      const ready=await owner("prepare",version(p));
+      if(project()===p)goToDraft(p,ready);
+    }));
+    if(complete)tools.append(button("核对投稿结果",async()=>{
+      if(cls)return showResult(p,await owner("result",version(p)));
+      academyProgress({name:p.name,read:(session,workId)=>owner("result",{...version(p),session,workId}),
+        show:r=>showResult(p,r)});
+    },"agent-primary"));
+    box.append(title,tools);
+    for(const j of p.jobs){
+      const a=j.agent,r=a?.receipt;
+      if(!r||r.publication!==p.published.id||desk().paused||desk().epoch!==r.epoch||
+         !selected.some(v=>v.id===a.assetId)||Date.parse(r.until)<=Date.now())continue;
+      const line=el("div",null,{class:"agent-sharing"});
+      line.dataset.expiry=r.until;
+      line.append(el("span",a.name+" · "+j.label+"　"+clock(r.checkedAt)+" 核对为「"+outcomes[r.state]+"」 · 分享至 "+clock(r.until)),
+        button("撤回分享",async()=>{await owner("unshare",{...version(p),grants:[a.id]});await load();message("已停止向此任务提供平台状态。");}));
+      box.append(line);
+    }
+    root.append(box);
+  }
   function summary(panel,p){
     if(!desk())return;
     const section=el("section",null,{class:"agent-strip","aria-label":"单项协作"});
@@ -175,6 +245,7 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
         list.append(card);
       }
       panel.append(list);
+      results(panel,p,ready);
     }
   }
   // Piggyback the existing activity cadence and only read the open project in the task tab.
@@ -183,8 +254,7 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
     const p=project(), state=getState();
     const reply=await api("/api/agents/v1/progress?"+new URLSearchParams({id:p.id,revision:p.revision}));
     if(state!==getState()||!inQueue()||project()!==p||document.querySelector("dialog[open]"))return;
-    const target=document.querySelector("#panel .job[data-expiry]");
-    const expired=target&&Array.from(document.querySelectorAll("#panel .job[data-expiry]")).some(e=>Date.parse(e.dataset.expiry)<=Date.now());
+    const expired=Array.from(document.querySelectorAll("#panel [data-expiry]")).some(e=>Date.parse(e.dataset.expiry)<=Date.now());
     if(!reply.project&&!expired&&JSON.stringify(state.agentDesk)===JSON.stringify(reply.roster))return;
     state.agentDesk=reply.roster;
     if(reply.project)state.projects[state.projects.indexOf(p)]=reply.project;

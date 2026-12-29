@@ -31,7 +31,8 @@ async function run(){
   const bridge=createBridge({studioEntry:entry,workspace,artifactRoot:art,agentProfile:profile("video")});
   const file=orig("feeding");
   fs.copyFileSync(file,path.join(art,path.basename(file)),fs.constants.COPYFILE_EXCL);
-  const child=cp.fork(entry,["serve","--port","0","--workspace",workspace],{cwd:base,silent:true,windowsHide:true});
+  const child=cp.fork(entry,["serve","--port","0","--workspace",workspace],{cwd:base,silent:true,windowsHide:true,env:{...process.env,S5_RECEIPT_TEST:"isolated"},
+    execArgv:["--require",path.join(__dirname,"agent-results-offline.cjs")]});
   let browser,page;
   const errors=[];
   try{
@@ -125,6 +126,72 @@ async function run(){
     for(const k of ["image","video"])assert(!JSON.stringify(state).includes(JSON.parse(fs.readFileSync(profile(k))).key));
     assert.equal(state.projects.flatMap(p=>p.assets).length,3);
     assert(state.projects.every(p=>!p.published));
+    // Continue both deliveries into the unchanged local library, then check owner-only
+    // confirmation and Agent projections against offline platform fixtures.
+    const store=new (require(path.join(base,"scripts/lib/store.cjs")).Studio)(workspace);
+    for(const id of [projectId,classId]){
+      const classRoot=path.resolve(path.dirname(other),"..");
+      for(const j of store.read(id).jobs){
+        if(!j.assetId){
+          const [group,num]=j.slot.split("-");
+          const source=id===projectId?orig(j.slot):path.join(classRoot,group==="base"?"suit":group,num+".webp");
+          store.attach(id,{kind:j.kind,slot:j.slot,jobId:j.id},source);
+        }
+        const asset=store.read(id).assets.find(a=>a.slot===j.slot);
+        if(asset.review.state!=="approved")store.review(id,{assetId:asset.id,state:"approved",qualityConfirmed:true,
+          identityConfirmed:true,note:"本机测试样例"});
+      }
+      store.publish(id,{});
+    }
+    await page.reload();await queue(classId);
+    await btn(page,"前往发布中心").click();
+    await page.locator("#class-preview").waitFor({state:"visible"});
+    await page.waitForFunction(()=>document.querySelectorAll("#class-art img").length===20);
+    await page.locator("#class-connect").click();
+    await page.locator("#class-meta [name=author_name]").fill("隔离账号");
+    await page.locator("#class-meta [name=summary]").fill("本机离线核对");
+    await page.locator("#class-upload").click();
+    await page.locator("#class-tasks").getByText(/20 张映射一致/).waitFor();
+    await queue(classId);
+    await page.locator(".agent-outcomes").waitFor();
+    await page.evaluate(()=>scrollTo(0,0));await shot("06-class");
+    await btn(page,"核对投稿结果").click();
+    await modal.getByText(/私人草稿/).waitFor();
+    await modal.locator("input").check();await shot("07-class-receipt",modal);
+    await btn(modal,"分享状态 1 小时").click();
+    await btn(page,"撤回分享").waitFor();
+    const inbox=(id)=>image("inbox").items.find(t=>t.projectId===id).platformResult;
+    assert.equal(inbox(classId).state,"draft");
+    assert(!inbox(projectId));
+    await btn(page,"撤回分享").click();
+    await page.locator(".agent-sharing").waitFor({state:"hidden"});
+    assert(!inbox(classId));
+    await queue(projectId);
+    await btn(page,"前往发布中心").click();
+    await page.locator("#academy-projects .edition-summary").getByText("九项核对通过").waitFor();
+    await queue(projectId);
+    await page.setViewportSize({width:390,height:844});
+    await btn(page,"核对投稿结果").click();
+    const ss=page.locator("dialog.ward-projects[open]");
+    await ss.getByLabel("学院主账号").fill("仅限隔离机");
+    await ss.getByLabel("学院密码").fill(crypto.randomUUID());
+    await ss.getByRole("checkbox").check();
+    await btn(ss,"连接学院账号").click();
+    await btn(ss,"与本机版本核对").click();
+    await modal.getByText(/尚未确认上架/).waitFor();
+    assert(await btn(modal,"分享状态 1 小时").isDisabled());
+    await modal.getByRole("checkbox",{name:/月光动画/}).check();
+    await shot("08-academy-receipt-mobile",modal);
+    await btn(modal,"分享状态 1 小时").click();
+    await btn(page,"撤回分享").waitFor();
+    assert.equal((await bridge.status()).items[0].platformResult.state,"approved");
+    assert(!inbox(projectId));
+    await page.setViewportSize({width:1360,height:890});
+    await page.evaluate(()=>scrollTo(0,0));await shot("09-academy");
+    await btn(page,"撤回分享").click();
+    await page.locator(".agent-sharing").waitFor({state:"hidden"});
+    assert(!(await bridge.status()).items[0].platformResult);
+    console.log("PASS Offline fixtures. Owner-only Class original 20-slot private draft with transformed receipts, Academy 5+4 review vs publish, selected agent, revoke.");
     assert.deepEqual(errors,[]);assert.equal(hash(source),initial);
     console.log("PASS scoped desktop + mobile. Two clients, Academy image approval, reviewed reference, original MP4 via Harness, stop and reassign Class image. Three local artifacts, no external requests.");
   }catch(e){

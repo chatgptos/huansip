@@ -33,3 +33,23 @@
 @media(max-width:440px){.agent-delivery{gap:9px;padding:9px}.agent-result{padding:4px 6px}}
 
 .agent-feedback{color:#6c5c80;font-size:13px;line-height:1.6}.agent-feedback p{margin:5px 0}.agent-feedback select{max-width:100%;text-overflow:ellipsis}
+
+.agent-outcomes,.agent-receipt{display:flex;align-items:center;gap:12px;padding:15px 16px;background:#f0faf6;border:1px solid #d5ede4;border-radius:16px;color:#256553;overflow-wrap:anywhere}
+.agent-outcomes{flex-wrap:wrap;justify-content:space-between;margin-top:14px;font-size:14px}
+.agent-outcomes p{margin:5px 0 0;color:#556f68;font-size:13px;line-height:1.5}
+.agent-outcomes button.agent-primary{background:#236d5b;color:white;border-color:#236d5b}
+.agent-sharing{flex:1 0 100%;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;border-top:1px solid #cee7db;padding-top:10px}
+.agent-sharing button{flex:none;font-size:12px;padding:7px 10px}
+.agent-receipt{margin:16px 0 10px}
+.agent-receipt img{width:70px;height:70px;object-fit:contain}
+.agent-receipt div,.agent-recipients label>span:last-child{display:grid;gap:4px;min-width:0;font-size:12px;line-height:1.55}
+.agent-receipt strong{font-size:17px}
+.agent-work-id{font-size:12px;overflow-wrap:anywhere;color:#756588;margin:0 0 20px}
+.agent-recipients{margin:10px 0;display:grid;gap:8px}
+.agent-recipients label{display:flex;align-items:center;gap:11px;margin:0;padding:9px 12px;color:#705994;background:#fbf9ff;border:1px solid #e7ddf6;border-radius:13px;cursor:pointer;overflow-wrap:anywhere}
+.agent-recipients label:has(:checked){background:#f1ebff;border-color:#ac95e7}
+.agent-recipients strong{color:#4d3866;font-size:14px}
+.agent-recipients input{width:17px;height:17px;flex:none;accent-color:#764bb6}
+.agent-recipients img,.agent-video-mark{width:40px;height:40px;object-fit:contain;background:#ede6ff;border-radius:11px;display:grid;place-items:center;flex:none}
+.agent-dialog .agent-subtitle{font-size:13px;line-height:1.6}
+@media(max-width:440px){.agent-receipt{padding:12px;gap:9px}.agent-receipt img{width:48px;height:48px}.agent-receipt strong{font-size:15px}.agent-dialog footer button{padding:10px;font-size:13px}}

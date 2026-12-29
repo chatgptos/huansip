@@ -112,6 +112,20 @@ class AcademyOutfits {
     this.touch(s);
     return result.items.map(p=>projectSummary(p));
   }
+  // Reuse the short-lived owner read session. Return no prompts, owners or grant data.
+  async editionProgress(session,id,rows){
+    const s=this.sessions.get(session);
+    check(uid(id)&&s?.local===null&&s.token,'请先通过「我的学院投稿」登录');
+    const row=(await this.projects(s)).find(r=>r.id===id);
+    check(row&&row.images===5&&row.videos===4&&rows.length===9,'本人原作尚未核齐五形态和四段视频');
+    const p=await request(route+'owner/detail',s.token,{id});
+    check(s.token && this.sessions.get(session)===s,'连接已断开，请重新核对');
+    check(p?.id===id&&!p.outfit&&p.revision===row.revision&&
+      (row.state==='published'?p.state==='approved'&&row.petId:p.state===row.state)&&
+      rows.every(a=>p.assets?.[a.slot]?.sha256===a.sha256&&p.assets[a.slot].bytes===a.bytes),
+      '学院原作的版本或九份素材与本机不一致，请核对原稿。');
+    return {workId:id,revision:row.revision,state:row.state};
+  }
   async list(s){
     const l=s.local;
     const result=await request(route+'owner/outfit-list',s.token,{key:l.key,originalHashes:l.originalHashes});

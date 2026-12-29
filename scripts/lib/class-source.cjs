@@ -138,6 +138,18 @@ class ClassSource {
     return { items: [...items.values()].map(({ id, label, group, kind, chosen }) => ({ id, label, group, kind, chosen })), warnings };
   }
 
+  // The path is derived from the current Studio project, never supplied by a client.
+  nativeProject(project) {
+    const { idOK } = require("./store.cjs");
+    if (!idOK(project.id) || project.target !== "classroom" || project.status !== "published")
+      throw Error("请先在本机审核并入库 Class 作品");
+    const file=fs.realpathSync(path.join(this.projects,project.id));
+    if(path.dirname(file)!==fs.realpathSync(this.projects)) throw Error("项目超出本机作品库");
+    const id=sha(JSON.stringify([file,""])).slice(0,24);
+    this.items.set(id,{id,path:file,inner:"",label:project.name,group:"本机作品库",kind:"directory"});
+    return id;
+  }
+
   async validate(id) {
     if (!this.items.has(id)) await this.list();
     const row = this.items.get(id);
