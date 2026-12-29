@@ -1,6 +1,8 @@
 # huansip · 幻兽制作台
 
-**[下载 Windows 版幻兽生产台](releases/s5/README.md)** · [公开操作规范](https://raw.githubusercontent.com/chatgptos/huansip/179a6753bb5bf85b26f39b939d546663487bb307/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/179a6753bb5bf85b26f39b939d546663487bb307/references/agent-v1.json)。本地客户端配对试用，平台账号按原权限处理。
+**[下载 Windows 版幻兽生产台](https://github.com/chatgptos/huansip/tree/codex/huansip-p3-workbench/releases/s5)** · [公开操作规范](https://raw.githubusercontent.com/chatgptos/huansip/044e34b0093b3ab7f91bcded7fae0ed3ca13833d/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/044e34b0093b3ab7f91bcded7fae0ed3ca13833d/references/agent-v1.json)。本地客户端配对试用，平台账号按原权限处理。
+
+**使用原作品库**　解压到新目录，在「启动生产台.cmd」旁创建 `workbench.local.json`，例如 `{"workspace":"D:/MyWorkshop/.pet-production"}`，改为本机已有 studio.json 的目录。待旧任务保存、退出旧程序后双击启动。不要把工作区、授权或素材复制给另一台电脑。运行版本看 [本机状态](http://127.0.0.1:13121/api/health)。回退前先收回未交付的批次任务，保留素材和原账号。
 
 **协作分工与采用记录**　在原作「AI任务」里选择「批量分工」，给图片和视频助手各发一条指令。点击「协作贡献」筛选每位助手的交回、审核和本版采用结果，退回后可安排返工。本机采用与平台积分独立。详见 [批次操作](references/agent-desk.md)。
 
