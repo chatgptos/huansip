@@ -31,7 +31,7 @@ async function probe(value=official){
  const origin=originOf(value),c=await publicRead(origin,'capabilities');
  if(c.scopedAgentGrant!==true||!Number.isSafeInteger(c.maxFileBytes)||c.maxFileBytes<=0||!c.uploadQueue)
   throw Error('当前学院尚不支持独立授权和素材排队');
- return {origin,version:c.version,scopedAgentGrant:true,maxFileBytes:c.maxFileBytes,uploadQueue:c.uploadQueue,...(c.academyOutfits===1?{academyOutfits:1}:{}),...(c.academyCreators===1?{academyCreators:1}:{})};
+ return {origin,version:c.version,scopedAgentGrant:true,maxFileBytes:c.maxFileBytes,uploadQueue:c.uploadQueue,...(c.academyOutfits===1?{academyOutfits:1}:{}),...(c.academyCreators===1?{academyCreators:1}:{}),...(c.academyMerit?.protocol===1&&c.academyMerit.points===1&&c.academyMerit.images===5&&c.academyMerit.videos===4&&c.academyMerit.id==='academy-delivery-v1'?{academyMerit:c.academyMerit.id}:{})};
 }
 async function terms(value){
  const agreement=await publicRead(originOf(value),'agreement');

@@ -773,17 +773,77 @@ window.skinPanel=function({api,el,src,projects,openProject}){
       panel.append(legal);
       const agree=consent(panel,"我已阅读并同意学院用户协议和隐私政策。");
       note(lookup?"连接后核对本人投稿。制作动态需单独确认，关闭核对结果即断开。":readOnly?"只查询本人投稿和装扮进度，不会上传、送审或修改作品。":"只匹配本人已审核通过且原图一致的作品，不会新建宠物。");
+      if(!lookup && readOnly && info.meritRule)note("连接后查询本人投稿与创作贡献。登记或申诉均需本人单独确认。");
       actions.replaceChildren(command("连接学院账号",async()=>{
         if(!user.value.trim()||!credential.value||!agree.checked)return note("请填写主账号和密码，并勾选协议。",true);
         note("正在核对本人原作…");
         const password = credential.value;
-        const req=send(readOnly?"hsreadlogin":"hslogin",{username:user.value.trim(),password,accepted:true,policy:info.seal});
+        const req=send(readOnly?"hsreadlogin":"hslogin",{username:user.value.trim(),password,accepted:true,policy:info.seal,manageMerit:!!(readOnly&&!lookup&&info.meritRule)});
         credential.value="";
         const result=await req;
         session=result.session;username=result.username;
         if(!live()){disconnect();return;}
         show(result.items);
       },"primary"));
+    }
+    const meritStates={eligible:"可登记",credited:"已登记",revoked:"已撤销",appealing:"复核中",restored:"已恢复",upheld:"维持撤销",unknown:"待核对"};
+    const reasons={delivery:"独立审核与正式上架",duplicate:"重复登记",evidence:"交付记录不符",rights:"权属依据不足",
+      authorship:"请核对作者与权属",distinct:"属于独立作品",recheck:"请复核交付凭据",verified:"交付及权属复核通过",insufficient:"凭据仍不完整"};
+    const terms="已独立审核并上架的原作每件 1 分。同一作品或同套素材只记一次，和点赞、发动态或助手数量无关。不可兑换现金及课堂积分。";
+    function meritForm(p,items){
+      const m=p.merit,appeal=m.status==="revoked",verb=appeal?"申诉":"登记";
+      const summary=node("section","ward-balance");
+      summary.append(node("strong","",p.name+" · "+(appeal?"复核申请":"登记创作贡献")),
+        node("p","",appeal?"撤销原因 · "+reasons[m.events.at(-1).reason]:terms),
+        node("small","",username+"　·　学院主账号　·　原作版本 "+m.version));
+      panel.replaceChildren(summary);
+      let choices;
+      if(appeal){
+        choices=el("select",null,{"aria-label":"申诉原因"});
+        choices.append(option("","选择申诉原因"),...["recheck","distinct","authorship"].map(k=>option(k,reasons[k])));
+        panel.append(choices);
+      }
+      note(appeal?"仅能申诉一次，复核前分数不变。":"只登记这件已上架原作的贡献，不重新上传或发动态。");
+      const back=command("返回投稿",()=>show(items));
+      const submit=command("确认"+verb,async()=>{
+        if(appeal&&!choices.value)return note("请选择申诉原因。",true);
+        note("正在等待学院回执…");
+        try{
+          const receipt=await send("hsmerit",{work:p.id,ticket:m.ticket,action:appeal?"appeal":"register",
+            confirmed:true,...(appeal?{reason:choices.value}:{})});
+          if(!live())return;
+          p.merit=receipt;
+          show(items);
+          note(p.name+" · "+(appeal?"申诉已收到，请在流水里查看复核进度。":"已登记 1 分创作贡献，可展开流水核对。"));
+        }catch(e){
+          if(live()){
+            actions.replaceChildren(command("刷新状态",async()=>show((await send("hsprojects")).items)),command("重新连接",prepare));
+            note(e.message,true);
+          }
+        }
+      },"primary");
+      if(choices){submit.disabled=true;choices.onchange=()=>{submit.disabled=!choices.value;};}
+      actions.replaceChildren(back,submit);
+      panel.scrollTop=0;dialog.scrollTop=0;
+    }
+    function meritRow(p,items){
+      const m=p.merit,box=node("section","ward-merit"),row=node("div","ward-project-title");
+      const display=m.status==="eligible"?"可登记 1 分":m.status==="unknown"?"请刷新核对":m.balance+" 分 · "+meritStates[m.status];
+      row.append(node("strong","","创作贡献"),node("span","",display));
+      if(m.ticket)row.append(command(m.status==="revoked"?"提交申诉":"登记贡献",()=>meritForm(p,items),"primary"));
+      box.append(row);
+      if(m.events?.length){
+        const log=node("details","");
+        log.append(node("summary","","查看贡献流水 · "+reasons[m.events.at(-1).reason]));
+        for(const e of m.events){
+          const entry=node("div","ward-merit-entry");
+          entry.append(node("time","",new Date(e.at).toLocaleString()),node("span","",reasons[e.reason]),node("b","",(e.delta>0?"+":"")+e.delta));
+          log.append(entry);
+        }
+        log.append(node("small","","规则 "+m.rule+"　原作版本 "+m.version+"　凭据 "+m.proof),node("code","",m.id));
+        box.append(log);
+      }
+      return box;
     }
     function showProjects(items){
       actions.replaceChildren(command("刷新状态",async()=>{
@@ -792,6 +852,13 @@ window.skinPanel=function({api,el,src,projects,openProject}){
         catch(e){if(live()){panel.replaceChildren();actions.replaceChildren(command("重新连接",prepare));disconnect();}throw e;}
       }));
       if(!items.length)return note("此账号暂无投稿记录。本机制作或导出的作品需另行投稿。");
+      if(!lookup && info.meritRule){
+        const summary=node("section","ward-balance");
+        const incomplete=items.some(p=>p.merit?.status==="unknown");
+        const total=items.reduce((n,p)=>n+(p.merit?.balance||0),0);
+        summary.append(node("strong","",incomplete?"创作贡献 · 待刷新":"我的创作贡献　"+total+" 分"),node("p","",terms));
+        panel.append(summary);
+      }
       const labels={draft:"私人草稿",uploading:"上传中",ready:"素材已齐，待送审",pending:"待审核",
         approved:"审核通过，尚未确认上架",rejected:"已退回",published:"已上架",unknown:"状态待核对"};
       const card=(p,child=false)=>{
@@ -814,6 +881,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
       };
       for(const p of items){
         const original=card(p);
+        if(!lookup && p.merit)original.append(meritRow(p,items));
         if(lookup && p.images===5 && p.videos===4)original.append(command("与本机版本核对",async()=>{
           note("正在核对原作编号、版本与 9 份素材…");
           const result=await lookup.read(session,p.id);

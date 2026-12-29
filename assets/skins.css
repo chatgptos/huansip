@@ -319,3 +319,15 @@ main:has(#skin-panel:not([hidden])) #notice:empty{display:none}
 .ward-project details{color:#675088;font-size:13px}
 .ward-project code{display:block;user-select:all;padding:5px 0;overflow-wrap:anywhere}
 @media(max-width:520px){.ward-project,.ward-project-child{padding:12px}.ward-project-title strong{flex-basis:100%}}
+
+.ward-projects .ward-balance{background:linear-gradient(120deg,#f3ebff,#e6f8f5);border:1px solid #ded4f3;border-radius:16px;padding:16px;overflow-wrap:anywhere;color:#503287}
+.ward-projects .ward-balance strong{font-size:18px}
+.ward-projects .ward-balance p,.ward-projects .ward-balance small{font-size:13px;margin:5px 0 0;line-height:1.62;color:#594e73}
+.ward-projects .ward-merit{padding:13px 14px;background:#f7f4fe;border-radius:14px;margin:10px 0}
+.ward-projects .ward-merit .ward-project-title{gap:8px;align-items:center;display:flex;flex-wrap:wrap}
+.ward-projects .ward-merit .ward-project-title span{color:#276658;flex:1;font-size:14px;min-width:100px}
+.ward-projects .ward-merit summary{cursor:pointer;color:#68499b;line-height:1.6;padding:6px 0}
+.ward-projects .ward-merit-entry{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #e6def4;color:#4c3f63}
+.ward-projects .ward-merit-entry b{margin-left:auto}
+.ward-projects .ward-merit-entry time,.ward-projects .ward-merit small{color:#655979;font-size:12px}
+@media(max-width:520px){.ward-projects .ward-merit .ward-project-title strong{flex-basis:auto}.ward-projects .ward-merit-entry{display:grid;grid-template-columns:1fr auto}.ward-projects .ward-merit-entry time{grid-column:1/-1}.ward-projects .ward-merit button{width:100%}}

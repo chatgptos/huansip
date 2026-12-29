@@ -2,6 +2,7 @@
 const crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path');
 const {official,probe,terms,client,uploadSlot}=require('../academy-agent.cjs');
 const {request}=require('./academy-owner.cjs');
+const merit=require('./academy-merit.cjs');
 const {runDraft,saveJSON}=require('./publish-task.cjs');
 const slots=['egg','baby','juvenile','adult','ultimate'];
 const route='/api/pet-production/';
@@ -37,7 +38,9 @@ async function policy(readOnly=false){
     '学院登录协议暂不可用');
   const agreement=readOnly?null:await terms(official);
   const consent={termsVersion:legal.termsVersion,privacyVersion:legal.privacyVersion};
-  return {origin:official,consent,agreement,seal:digest([consent,readOnly?'projects':agreement.sha256])};
+  const credits=readOnly&&caps.academyMerit===merit.rule;
+  return {origin:official,consent,agreement,...(credits?{meritRule:merit.rule}:{}),
+    seal:digest([consent,readOnly?(credits?merit.rule:'projects'):agreement.sha256])};
 }
 // Read only the authenticated creator's summaries. Never infer ownership from a name or local publish flag.
 const creditSlots=[...slots,'feeding','petting','bathing','evolution'];
@@ -111,6 +114,7 @@ class AcademyOutfits {
     const auth=await request('/api/auth/login',null,{username,password:b.password,consentProtocol:1,legalConsent:{accepted:true,...info.consent}});
     check(hex(auth?.token),'请使用学院主账号登录');
     const s={id:crypto.randomUUID(),token:auth.token,username,local:l,policy:info};
+    s.manageMerit=l===null&&info.meritRule===merit.rule&&b.manageMerit===true;
     this.sessions.set(s.id,s);this.touch(s);
     try{return {session:s.id,username,items:l===null?await this.projects(s):await this.list(s)};}
     catch(e){await this.close(s).catch(()=>{});throw e;}
@@ -121,7 +125,7 @@ class AcademyOutfits {
     check(Array.isArray(result?.items)&&result.items.length<=20,'学院未返回可核对的投稿清单');
     check(s.token,'本次查询已断开，请重新连接学院账号');
     this.touch(s);
-    return result.items.map(p=>projectSummary(p));
+    return merit.attach(s,result.items.map(p=>projectSummary(p)),result.items);
   }
   // Reuse the short-lived owner read session. Return no prompts, owners or grant data.
   async editionProgress(session,id,rows){
@@ -258,6 +262,7 @@ class AcademyOutfits {
     if(action==='hsreadpolicy')return policy(true);
     if(action==='hsreadlogin')return this.login(b,null);
     if(action==='hsprojects')return {items:await this.projects(s)};
+    if(action==='hsmerit')return merit.confirm(s,b);
     check(s?.local!==null,'查询连接仅可查看本人投稿，请在皮肤中心单独确认投稿');
     if(action==='hsprogress'&&s)return s.progress||{count:0,phase:'checking'};
     const l=snapshot(this.wardrobe,b);

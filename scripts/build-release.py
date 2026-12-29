@@ -105,6 +105,9 @@ def gather(commit, dependency):
     if b"agentDesk:1" in files["scripts/studio.cjs"]:
         check("scripts/lib/agent-desk.cjs" in files and b"pet_agent_work" in files["integrations/deepseek-harness/plugin.mjs"], "Missing local Agent handoff")
         manifest["agentDesk"]=1
+    if b"academyMerit:1" in files["scripts/studio.cjs"]:
+        check(b"academy-delivery-v1" in files["scripts/lib/academy-merit.cjs"] and b'hsmerit' in files["assets/skins.js"],"Missing Academy contribution ledger")
+        manifest["academyMerit"]=1
     if b"academyActivity:1" in files["scripts/studio.cjs"]:
         check(b"creator/activity-" in files["scripts/lib/academy-outfit.cjs"] and b'owner("activity"' in files["assets/agents.js"], "Missing Academy credit submission")
         manifest["academyActivity"]=1

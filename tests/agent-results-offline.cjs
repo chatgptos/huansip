@@ -27,6 +27,7 @@ global.fetch=async (url,opts)=>{
   const u=new URL(url);
   assert.equal(u.origin,"https://ai.guogunag.com");
   const r=u.pathname.replace(/^\/api\/(pet-production\/)?/,"");
+  if(site && r==="capabilities")return localFetch(site.loopback+u.pathname,{...opts,redirect:"error"});
   if(r==="capabilities")return response({scopedAgentGrant:true,uploadQueue:"mysql",maxFileBytes:33554432,academyCreators:1});
   if(r==="health")return response({registrationLegal:{termsPath:"/terms.html",privacyPath:"/privacy.html",termsVersion:"v1",privacyVersion:"v1"}});
   if(r==="agreement")return response({...legal,sha256:sha(JSON.stringify(legal))});
@@ -67,7 +68,7 @@ global.fetch=async (url,opts)=>{
     throw Error("Unplanned agent action");
   }
   assert.equal(opts.headers.Authorization,"Bearer "+owner);
-  if(site && ["creator/projects","creator/activity-submit","creator/activity-withdraw","owner/detail"].includes(r)){
+  if(site && ["creator/projects","creator/activity-submit","creator/activity-withdraw","creator/merit-register","creator/merit-appeal","owner/detail"].includes(r)){
     return localFetch(site.loopback+u.pathname,{...opts,redirect:"error",headers:{...opts.headers,Authorization:"Bearer "+site.key}});
   }
   if(r==="auth/logout")return response({});

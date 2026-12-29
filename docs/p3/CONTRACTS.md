@@ -1,5 +1,7 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+**S5 · P3-07 · academy-delivery-v1**　连接前核对 academyMerit 的协议 1、1 分、5 图及 4 视频。hsreadlogin 仅在本人列表显式管理贡献时领取短期操作凭据。hsprojects 刷新后旧凭据失效。hsmerit 仅接受本次会话同作品的登记或申诉，需再次确认，5 分钟内单次有效。服务端复核版本、九件、权属、安装清单与去重。仅显示可校验的流水，回执未知时刷新核对，禁止盲重发。无助手写入口。
+
 **S5 · P3-05/07 · academyActivity v1**　生产台同源 POST `/api/agents/v1/activity`，需要本地防伪凭据。只接受作者的已核对版本 projectId、revision、publication、一次性五分钟 ticket、intent（submit 或 withdraw）和 confirm=true。工作位、Harness、CLI 无此权限。目标作品、参与环节与账号从服务端核对结果提取，拒绝超期版本和暂停后的新提交。结果含动态编号及状态，错误用 AGENT_ 加 HTTP 状态。结果未知时先重新读取，禁止自动重试。
 
 学院沿用本人主账号连接，关闭核对窗口时断开。原作列表可选 activity.protocol=1。新写入只走创作者接口 activity-submit 或 activity-withdraw，单独处理动态修订、作者声明和审核。公开视图只关联对应作品、环节和时间。资格由站点按安装版本、权属和可见性控制。缺少能力时仍可核对原稿、复制本机动态和分享限时状态。

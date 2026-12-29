@@ -196,3 +196,52 @@ test('author progress needs an active Academy capability and cannot become a pub
  await assert.rejects(service.dispatch('hsprojects',{session}),/查询已断开/);
  assert.equal(service.sessions.size,0);
 });
+
+test('owner contribution needs fresh consent per work, a matching ticket and a verifiable receipt',async t=>{
+ const {AcademyOutfits}=require('../scripts/lib/academy-outfit.cjs');
+ const service=new AcademyOutfits(null),key=randomBytes(32).toString('hex'),work=randomUUID();
+ const id=randomUUID(),seal=randomBytes(32).toString('hex'),rule='academy-delivery-v1';
+ const eligible={protocol:1,status:'eligible',rule,revision:0,version:3,seal,balance:0,events:[]};
+ let record=eligible,writes=0;
+ t.mock.method(global,'fetch',async (url,opts)=>{
+  assert.equal(new URL(url).origin,official);
+  const path=new URL(url).pathname,ok=data=>Response.json({code:0,data});
+  if(path.endsWith('/capabilities'))return ok({maxFileBytes:1024,uploadQueue:'mysql',scopedAgentGrant:true,academyCreators:1,
+    academyMerit:{id:rule,protocol:1,images:5,videos:4,points:1}});
+  if(path==='/api/health')return ok({registrationLegal:{termsPath:'/terms.html',privacyPath:'/privacy.html',privacyVersion:1,termsVersion:1}});
+  if(path==='/api/auth/login')return ok({token:key});
+  assert.equal(opts.headers.Authorization,'Bearer '+key);
+  if(path==='/api/auth/logout')return ok({});
+  if(path.endsWith('/creator/projects'))return ok({items:[{id:work,revision:3,name:'test',images:5,videos:4,state:'published',petId:'jade',outfits:[],merit:record}]});
+  assert.equal(path,'/api/pet-production/creator/merit-register');
+  assert.deepEqual(JSON.parse(opts.body),{rule,work,revision:0,seal,confirmed:true});
+  writes++;
+  record={protocol:1,rule,id,status:'credited',balance:1,version:3,proof:seal.slice(0,12),revision:1,
+   events:[{at:Date.now(),actor:key,delta:1,reason:'delivery'}]};
+  return ok(record);
+ });
+ const policy=await service.dispatch('hsreadpolicy',{});
+ const login=manageMerit=>service.dispatch('hsreadlogin',{username:'creator',password:randomUUID(),policy:policy.seal,accepted:true,manageMerit});
+ const readonly=await login(false);
+ assert.equal(readonly.items[0].merit,undefined);
+ const session=(await login(true)).session;
+ const refresh=async()=> (await service.dispatch('hsprojects',{session})).items[0].merit;
+ const params=async()=>({work,ticket:(await refresh()).ticket,action:'register',confirmed:true,session});
+ const sign=b=>service.dispatch('hsmerit',b);
+ const old=await params(),request=await params();
+ for(const arg of [old,{...request,session:readonly.session},{...request,work:randomUUID()},{...request,confirmed:false}])
+  await assert.rejects(sign(arg),/本人投稿/);
+ assert.equal(writes,0);
+ const result=await sign({...request,points:999});
+ assert.equal(result.balance,1);assert.equal(result.id,id);
+ assert(!JSON.stringify(result).includes(key));assert(!JSON.stringify(result).includes(seal));
+ await assert.rejects(sign(request),/本人投稿/);
+ record.balance=8;
+ assert.equal((await refresh()).status,'unknown');
+ record=eligible;
+ const expired=await params();
+ service.sessions.get(session).meritTickets.get(expired.ticket).expires=0;
+ await assert.rejects(sign(expired),/本人投稿/);
+ assert.equal(writes,1);
+ for(const s of [session,readonly.session])await service.dispatch('hsclose',{session:s});
+});
