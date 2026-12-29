@@ -1,8 +1,15 @@
-# 幻兽生产台 · 0.9.0-rc.3
+# 幻兽生产台 · 0.9.0-rc.4
 
-[下载 Windows 候选包](huansip-0.9.0-rc.3-b0d017853876.zip) · [SHA-256](SHA256SUMS) · [AI 规则](https://raw.githubusercontent.com/chatgptos/huansip/b0d01785387620c96b00d832aa35b4facbebbccb/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/b0d01785387620c96b00d832aa35b4facbebbccb/references/agent-v1.json)
+[下载 Windows 候选包](huansip-0.9.0-rc.4-6af22c360f1f.zip) · [SHA-256](SHA256SUMS) · [AI 规则](https://raw.githubusercontent.com/chatgptos/huansip/6af22c360f1fe2a51dca50204a3167089f62f638/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/6af22c360f1fe2a51dca50204a3167089f62f638/references/agent-v1.json)
 
-程序 `b0d01785387620c96b00d832aa35b4facbebbccb`，3,646,560 字节。原 13121 和作品库继续使用。两台电脑分别安装，工作区和配对身份分别保管。
+程序 `6af22c360f1fe2a51dca50204a3167089f62f638`，3,650,409 字节。原 13121 和作品库继续使用。两台电脑分别安装，工作区和配对身份分别保管。
+
+## 送审学院制作动态
+
+1. 打开已采用协作素材的学院原作，在「AI任务 → 核对投稿结果」连接本人的学院主账号。选择对应原稿，核对五张形态图和四段视频。
+2. 学院启用动态功能、作品已实际安装上架、九件与本地一致时，在「制作动态」下点「预览并送审」。核对参与环节，勾选后再确认。每个作品版本一次只处理一条动态。作者声明 AI 参与环节，不公开助手身份或指令。单独分享助手状态和复制本机文稿均不会送审。
+3. 本人从「发布中心 → 我的学院投稿」核对审核结果。学院管理员从「创作者小屋 → 审核动态」处理，不能自审。通过后，读者可从「制作动态」打开作品。作者可在本机核对结果或学院「我的投稿」单独撤回动态，原作和领养入口不变。
+4. 中断后请重新读取进度。学院尚未开放、只有审核通过或没有原作安装回执时，保留原流程，切勿重发同名作品。当前验证使用本机隔离的上架回执，尚未切换生产。
 
 ## 把同一只宠物交给多位助手
 
@@ -22,9 +29,9 @@
 
 1. 沿用 Node.js 22+、Python 3.10+ 和 Pillow，视频沿用 FFmpeg 和 FFprobe，原浏览器功能沿用 Edge。DeepSeek Harness 为可选接入。
 2. 核对 ZIP 摘要，解压至新的短目录，例如 `D:\HS\S5`。在「启动生产台.cmd」旁设置 `workbench.local.json`，示例 `{"workspace":"D:/MyWorkshop/.pet-production"}`，替换为本机原有 studio.json 所在目录。保留旧版本。
-3. 待原任务结束再退出旧服务，双击「启动生产台.cmd」。不要让多个版本同时写同一目录。在[本机状态](http://127.0.0.1:13121/api/health)核对 0.9.0-rc.3、程序提交及 agentDesk、agentResults、academySubmission、agentBatches、agentContributions 均为 1。
+3. 待原任务结束再退出旧服务，双击「启动生产台.cmd」。不要让多个版本同时写同一目录。在[本机状态](http://127.0.0.1:13121/api/health)核对 0.9.0-rc.4、程序提交及 agentDesk、agentResults、academySubmission、agentBatches、agentContributions、academyActivity 均为 1。本机能力标记不代表站点已开放。
 4. 需要回退时，先收回未交付的批次与单项任务，待其他任务保存后退出新版，再启动旧版。保留两边工作记录和未审核文件。暂停不会停止外部制作工具，需由使用者自行停止外部任务。
-5. [上一候选版 0.9.0-rc.2](huansip-0.9.0-rc.2-ee36b58bc56d.zip) 和 [0.9.0-rc.1](huansip-0.9.0-rc.1-c770ebf11940.zip) 保留。回退不撤销站点已受理的请求。已保存的新版本草稿与本机回执请保留，用本版恢复，勿重复投稿。
+5. [上一候选版 0.9.0-rc.3](huansip-0.9.0-rc.3-b0d017853876.zip)、[0.9.0-rc.2](huansip-0.9.0-rc.2-ee36b58bc56d.zip) 和 [0.9.0-rc.1](huansip-0.9.0-rc.1-c770ebf11940.zip) 保留。回退不撤销站点已受理的请求。已保存的新版本草稿与本机回执请保留，用本版恢复，勿重复投稿。
 
 ## 第一次分配
 
