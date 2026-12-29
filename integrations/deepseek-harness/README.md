@@ -1,6 +1,6 @@
 # DeepSeek Harness 本地制作扩展
 
-**S5 单任务模式。** 在原配置中增加 `agentProfile`，指向主理人用 [配对命令](../../references/agent-desk.md) 创建的私有 .agent.json 绝对路径。该模式只注册 pet_agent_inbox、pet_agent_work、pet_agent_deliver，原通用工具停用。每次只配置一个身份，产物路径相对于 artifactRoot。受限宿主不开放 shell 和任意文件读取。省略该字段则保留原有可信操作模式。
+**S5 受限协作模式。** 在原配置中增加 `agentProfile`，指向主理人用 [配对命令](../../references/agent-desk.md) 创建的私有 .agent.json 绝对路径。该模式只注册 pet_agent_inbox、pet_agent_work、pet_agent_next、pet_agent_deliver，原通用工具停用。每次只配置一个身份，产物路径相对于 artifactRoot。受限宿主不开放 shell 和任意文件读取。省略该字段则保留原有可信操作模式。
 
 S1 · pet_academy_check 接收本机 projectId，复用工作台的 academy-check 核对五形态、四动作和本机版本。无需密钥。Class 的 class-refresh 复用工作台已连接的本人身份。缺作品号时先读 preflight，不能根据结果自动建稿、续传或送审。
 
@@ -33,3 +33,5 @@ S1 · pet_academy_check 接收本机 projectId，复用工作台的 academy-chec
 ## Class 草稿
 
 pet_class_draft 仅连接相同 workspace 下运行的 huansip。action 为 list、validate、start、status、refresh、retry、resume。data 为 JSON 字符串，只接收 id、digest、task。先由本人在发布中心连接并人工完成第一份草稿，再勾选单只作品的 CLI 上传授权。不要传账号、Cookie、许可、文件路径或 URL。start 立即返回任务，status 查询本地进度，refresh 按原作品号回读 Class。宿主中断不会停止已提交给本机服务的任务，恢复前先查 status。
+
+明确收到作者的批次邀请时，向 `pet_agent_next` 提供 projectId 与 batch。用返回的原 grant 交回这一项，再领下一项。resume 时接回原任务，不重复生成。不要将批次号当作上传凭证。收到 done、stopped、错误或遇到费用与能力问题时停止。

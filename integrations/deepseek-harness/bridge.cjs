@@ -21,7 +21,7 @@ function createBridge(config){
   const scoped=config.agentProfile!==undefined;
   if(scoped && (typeof config.agentProfile!=='string'||!path.isAbsolute(config.agentProfile)||!config.agentProfile.endsWith('.agent.json')))
     throw Error('请指定本机已配对的 Agent 配置');
-  const allowed=scoped?new Set(['agent-inbox','agent-work','agent-upload']):operations;
+  const allowed=scoped?new Set(['agent-inbox','agent-next','agent-work','agent-upload']):operations;
   const env={};
   // Provider keys and business credentials belong to the host, not ffprobe or
   // the authoring subprocess. Never inherit arbitrary process environment.
@@ -33,12 +33,12 @@ function createBridge(config){
     if(projectId){if(!/^[a-z][a-z0-9-]{2,55}$/.test(projectId))throw Error('项目ID无效');args.push('--id',projectId);}
     const input=object(data);
     if(scoped){
-      const inbox=operation==='agent-inbox';
+      const inbox=operation==='agent-inbox', key=operation==='agent-next'?'batch':'grant';
       if((inbox && (projectId||file||Object.keys(input).length)) ||
-        (!inbox && (!projectId||typeof input.grant!=='string'||!/^[a-f0-9-]{36}$/.test(input.grant)||
-          Object.keys(input).length!==1||(operation!=='agent-upload'&&file))))throw Error('请核对单项授权编号');
+        (!inbox && (!projectId||typeof input[key]!=='string'||!/^[a-f0-9-]{36}$/.test(input[key])||
+          Object.keys(input).length!==1||(operation!=='agent-upload'&&file))))throw Error('请核对授权编号');
       args.push('--profile',config.agentProfile);
-      if(!inbox)args.push('--grant',input.grant);
+      if(!inbox)args.push('--'+key,input[key]);
     }
     if(classCommands.includes(operation)){
       if(projectId || file || Object.keys(input).some(k=>!['id','digest','task'].includes(k)))

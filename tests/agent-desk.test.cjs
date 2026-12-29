@@ -284,3 +284,86 @@ test("Studio Academy private handoff blocks changed terms, public duplicates and
   assert.equal(fs.readdirSync(result.dir).length,0);
   assert.equal(valid.password,"");
 });
+
+function batchFixture(t,target="academy"){
+  const fixture=setup(t,target), {s,d,id,job,file,image,video}=fixture;
+  mockProbe(t);
+  t.mock.method(media,"validateClassroom",()=>{});
+  const seed=s.attach(id,{kind:job.kind,slot:job.slot,jobId:job.id},file).assets[0];
+  s.review(id,{assetId:seed.id,state:"approved",note:"local",identityConfirmed:true,qualityConfirmed:true});
+  const plan=(...slots)=>({
+    projectId:id,revision:s.read(id).revision,minutes:15,confirm:true,
+    tasks:slots.map(slot=>{
+      const j=s.read(id).jobs.find(x=>x.slot===slot);
+      return {jobId:j.id,workerId:(j.kind==="image"?image:video).id};
+    })
+  });
+  const issueBatch=(...slots)=>d.owner("assign-batch",plan(...slots)).batch;
+  return {...fixture,seed,plan,issueBatch};
+}
+test("one batch reserves exactly the checked jobs atomically, including Class prerequisites",t=>{
+  const {s,d,p,id,plan,key,key2,video}=batchFixture(t,"classroom");
+  const data=plan("base-1","base-2","academy-10");
+  for(const invalid of [
+    {...data,revision:p.revision},{...data,confirm:false},{...data,minutes:300},{...data,reference:"bad"},
+    plan("base-1","academy-1"),plan("base-2","base-2"),plan("base-2"),
+    {...data,tasks:[data.tasks[0],{...data.tasks[1],workerId:video.id}]},
+    {...data,tasks:Array(21).fill(data.tasks[0])}
+  ])assert.throws(()=>d.owner("assign-batch",invalid));
+  assert.equal(s.read(id).revision,data.revision);
+  const {batch,revision}=d.owner("assign-batch",data);
+  assert.equal(revision,data.revision+1);
+  assert.throws(()=>d.owner("assign-batch",data));
+  assert.deepEqual(d.inbox(key).items.map(i=>i.batch),[batch,batch,batch]);
+  assert(!d.inbox(key2).items.length);
+  assert.throws(()=>d.next(key2,id,batch),{status:403});
+  assert.throws(()=>d.next(key,id,undefined),{status:400});
+  assert.throws(()=>d.work(key,id,d.inbox(key).items[2].grant));
+  assert.equal(d.next(key,id,batch).slot,"base-1");
+});
+test("batch survives restart, isolates role, follows original order and won't deliver after recall",async t=>{
+  const {s,d,id,issueBatch,key,key2,dir,file}=batchFixture(t);
+  const batch=issueBatch("juvenile","egg","petting");
+  const a=d.next(key,id,batch), b=d.next(key2,id,batch);
+  assert.equal(a.slot,"egg");assert.equal(b.slot,"petting");assert.equal(a.batchSize,2);
+  assert.throws(()=>d.work(key,id,b.grant));
+  const originalRevision=s.read(id).revision;
+  const bridge=createBridge({studioEntry:path.resolve("scripts/studio.cjs"),workspace:s.home,artifactRoot:dir,agentProfile:key});
+  const opts={projectId:id,data:JSON.stringify({batch})};
+  for(const wrong of [{batch,grant:b.grant},{grant:b.grant},{batch,profile:key2},{batch:"-"}])
+    await assert.rejects(bridge.run("agent-next",{...opts,data:JSON.stringify(wrong)}));
+  const first=await bridge.run("agent-next",opts);
+  assert.equal(first.resume,true);assert.equal(first.grant,a.grant);
+  assert.equal(s.read(id).revision,originalRevision);
+  fs.writeFileSync(file,"egg");
+  const delivery=d.deliver(key,id,a.grant,file);
+  assert.deepEqual(d.deliver(key,id,a.grant,file),delivery);
+  const next=d.next(key,id,batch);
+  assert.equal(next.slot,"juvenile");
+  assert.throws(()=>d.owner("revoke-batch",{projectId:id,batch}));
+  d.owner("revoke-batch",{projectId:id,batch,confirm:true});
+  assert.throws(()=>d.deliver(key,id,next.grant,file));
+  assert.throws(()=>d.next(key2,id,batch));
+  assert.equal(d.next(key,id,batch).state,"stopped");
+  assert.equal(d.inbox(key).items[0].assetId,delivery.assetId);
+  assert.equal(s.read(id).assets.length,2);
+  assert.throws(()=>d.owner("revoke-batch",{projectId:id,batch,confirm:true}));
+});
+test("batch stops on completion, revoked references and global pause without claiming other jobs", t=>{
+  const {s,d,id,issueBatch,key,file,seed}=batchFixture(t);
+  const batch=issueBatch("egg","baby");
+  for(const slot of ["egg","baby"]){
+    const task=d.next(key,id,batch);
+    assert.equal(task.slot,slot);
+    fs.writeFileSync(file,slot);d.deliver(key,id,task.grant,file);
+  }
+  const second=issueBatch("juvenile","ultimate");
+  assert.deepEqual(d.next(key,id,batch),{batch,projectId:id,state:"done",delivered:2});
+  const active=d.next(key,id,second);
+  s.review(id,{assetId:seed.id,state:"rejected",note:"withdraw"});
+  assert.throws(()=>d.deliver(key,id,active.grant,file));
+  assert.throws(()=>d.next(key,id,second));
+  d.owner("pause",{});d.owner("resume",{});
+  assert.throws(()=>d.next(key,id,second),{status:403});
+  assert.equal(d.inbox(key).items.filter(x=>x.state==="stopped").length,2);
+});

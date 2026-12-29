@@ -10,6 +10,8 @@
   ],
   "limits": {
     "filesPerGrant": 1,
+    "maxTasksPerBatch": 20,
+    "activePerWorkerPerBatch": 1,
     "paidCredits": 0,
     "minutes": [
       15,
@@ -39,6 +41,7 @@
     "agent-inbox": [
       "profile"
     ],
+    "agent-next": ["profile", "id", "batch"],
     "agent-work": [
       "profile",
       "id",
@@ -53,9 +56,15 @@
   },
   "harness": [
     "pet_agent_inbox",
+    "pet_agent_next",
     "pet_agent_work",
     "pet_agent_deliver"
   ],
+  "batch": {
+    "key": ["projectId", "batch"],
+    "order": "Current work first, then authorized jobs in original project order. One grant per artifact.",
+    "stopOn": ["done", "stopped", "error", "expiry", "unsupported", "would-cost-credits"]
+  },
   "states": [
     "offered",
     "active",

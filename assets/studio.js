@@ -473,7 +473,7 @@
       body.append(
         el(
           "p",
-          j.agent?"单项授权 · 不含付费和平台发布权限":j.cost
+          j.agent?(j.agent.batch?"批次 "+j.agent.batch.slice(0,8):"单项授权")+" · 不含付费和平台发布权限":j.cost
             ? (j.cost.historical ? "历史 · " : "") +
                 (j.cost.charged ? "已扣 " : "报价 ") +
                 j.cost.credits +

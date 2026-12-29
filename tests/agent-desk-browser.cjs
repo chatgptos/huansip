@@ -73,6 +73,12 @@ async function run(){
       await btn(modal,"完成").click();
       return id;
     };
+    const store=new (require(path.join(base,"scripts/lib/store.cjs")).Studio)(workspace);
+    if(process.env.S5_TEAM_ONLY==="1"){
+      await teamCheck();
+      assert.deepEqual(errors,[]);assert.equal(hash(source),initial);
+      return;
+    }
     await queue(projectId);
     const first=await assign(adult,paint,"01-assign");
     const args=["--id",projectId,"--grant",first];
@@ -129,7 +135,6 @@ async function run(){
     assert(state.projects.every(p=>!p.published));
     // Continue both deliveries into the unchanged local library, then check owner-only
     // confirmation and Agent projections against offline platform fixtures.
-    const store=new (require(path.join(base,"scripts/lib/store.cjs")).Studio)(workspace);
     for(const id of [projectId,classId]){
       const classRoot=path.resolve(path.dirname(other),"..");
       for(const j of store.read(id).jobs){
@@ -232,6 +237,59 @@ async function run(){
     await page.locator(".agent-sharing").waitFor({state:"hidden"});
     assert(!(await bridge.status()).items[0].platformResult);
     console.log("PASS Offline fixtures. Owner-only Class original 20-slot private draft with transformed receipts, Academy 5+4 review vs publish, selected agent, revoke.");
+    await teamCheck();
+    async function teamCheck(){
+    // A fresh local project, with two paired clients and no production calls.
+    const teamId="s5-team";
+    const team=create(teamId,"青竹狸 · 春日来信","academy");
+    const master=team.jobs.find(j=>j.slot==="adult");
+    const anchor=store.attach(teamId,{kind:"image",slot:"adult",jobId:master.id},orig("adult")).assets[0];
+    store.review(teamId,{assetId:anchor.id,state:"approved",identityConfirmed:true,qualityConfirmed:true,note:"本机隔离参考图"});
+    await page.goto(url+"/");await queue(teamId);
+    await btn(page,"批量分工").click();
+    assert(await btn(modal,"确认分工").isDisabled());
+    assert.equal(await modal.getByRole("checkbox").count(),7);
+    const choose=async label=>modal.getByRole("checkbox",{name:label,exact:true}).check();
+    await choose("幻兽蛋");await choose("幼年");
+    await choose("喂养");await choose("抚摸");
+    await shot("14-batch-desktop",modal);
+    await page.setViewportSize({width:390,height:844});
+    assert(await modal.evaluate(m=>m.scrollWidth<=m.clientWidth+1&&m.querySelector(".agent-batch-scroll").getBoundingClientRect().bottom<=m.querySelector("footer").getBoundingClientRect().top+1));
+    await shot("15-batch-mobile",modal);
+    await btn(modal,"确认分工").click();
+    await btn(modal,"复制图片指令").waitFor();
+    const batch=image("inbox").items.find(x=>x.projectId===teamId).batch;
+    assert(batch);
+    await shot("16-batch-prompt",modal);
+    await context.grantPermissions(["clipboard-read","clipboard-write"],{origin:url});
+    await btn(modal,"复制图片指令").click();
+    await modal.getByText("已复制。",{exact:true}).waitFor();
+    const prompt=await page.evaluate(()=>navigator.clipboard.readText());
+    assert(prompt.includes(batch)&&prompt.includes(teamId)&&prompt.includes(paint.id.slice(0,8))&&!prompt.includes(home));
+    await btn(modal,"完成").click();
+    const take=()=>image("next","--id",teamId,"--batch",batch);
+    const vcmd={projectId:teamId,data:JSON.stringify({batch})};
+    const egg=take();
+    assert.equal(egg.slot,"egg");assert(take().resume);
+    const motion=await bridge.run("agent-next",vcmd);
+    assert.equal(motion.slot,"feeding");
+    assert.equal(motion.references[0].sha256,anchor.sha256);
+    await bridge.run("agent-upload",{projectId:teamId,data:JSON.stringify({grant:motion.grant}),file:path.basename(file)});
+    const hand=t=>image("upload","--id",teamId,"--grant",t.grant,"--file",orig(t.slot));
+    const deliveredEgg=hand(egg);
+    assert.equal(hand(egg).assetId,deliveredEgg.assetId);
+    const baby=take();assert.equal(baby.slot,"baby");hand(baby);
+    assert.equal(take().state,"done");
+    await page.reload();
+    await page.getByText(/1 项待交回/).waitFor();
+    await btn(page,"查看分工").click();
+    await btn(modal,"收回未交付任务").click();
+    await btn(modal,"确认收回本批剩余任务").click();
+    await page.locator(".agent-batch-line").waitFor({state:"hidden"});
+    assert.equal((await bridge.run("agent-next",vcmd)).state,"stopped");
+    assert.equal(store.read(teamId).assets.length,4);
+    console.log("PASS team. Desktop and mobile, scoped copy, CLI image + Harness MP4, stop remaining, three pending deliveries kept.");
+    }
     assert.deepEqual(errors,[]);assert.equal(hash(source),initial);
     console.log("PASS scoped desktop + mobile. Two clients, Academy image approval, reviewed reference, original MP4 via Harness, stop and reassign Class image. Three local artifacts, no external requests.");
   }catch(e){

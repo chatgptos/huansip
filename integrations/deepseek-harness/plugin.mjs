@@ -14,6 +14,9 @@ export function apply(ctx,config){
     const job={projectId:field('本机项目编号'),grant:field('授权任务编号')};
     const call=(operation,a,s)=>workbench.run(operation,{projectId:a.projectId,file:a.file,data:JSON.stringify({grant:a.grant})},s);
     add('pet_agent_inbox','读取当前 Agent 的授权任务与本机审核结果。',{},(_a,s)=>workbench.status(s));
+    add('pet_agent_next','领取指定批次中本机助手的下一份素材任务。中断先恢复原项，done 或 stopped 时停止。',
+      {projectId:field('本机项目编号'),batch:field('本人明确指定的批次号')},
+      (a,s)=>workbench.run('agent-next',{projectId:a.projectId,data:JSON.stringify({batch:a.batch})},s));
     add('pet_agent_work','领取或恢复指定任务。只在本机使用授权参考素材，无付费、审批或发布权限。',job,
       (a,s)=>call('agent-work',a,s));
     add('pet_agent_deliver','交回一份文件，等待本机审核。相同文件重复交回只读回执。',

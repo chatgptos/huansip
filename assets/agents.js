@@ -41,9 +41,9 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
   }
   function intro(container){
     const explain=el("div",null,{class:"agent-help"});
-    explain.append(el("strong","一位助手，一项任务"),
+    explain.append(el("strong","按任务分工，原作品一起完成"),
       el("p","在软件目录打开 PowerShell，复制配对命令交给本机操作者。每个工作位使用独立的私有配置文件。"),
-      el("p","配对后在作品的「AI任务」里核对编号并分配。作者决定审核和投稿，助手只能交回本次素材。"));
+      el("p","配对后在作品的「AI任务」中逐项分配。两项就绪后可点「批量分工」，分别复制图片和视频指令。审核和投稿由作者确认。"));
     const tools=el("div",null,{class:"agent-tools"});
     for(const k of ["image","video"]){
       const name=k==="image"?"StudioArt":"StudioVideo";
@@ -122,11 +122,127 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
     d.append(el("p","只发送以下文字给已配对的本机助手，配置文件请留在本机。"),
       el("pre",taskPrompt(j),{class:"agent-prompt"}),foot);
   }
+  function available(p){
+    return p.jobs.filter(j=>j.ready&&!j.agent&&!j.lease&&!j.generation?.id&&!j.supersededBy&&
+      desk().profiles.some(w=>w.kind===j.kind)&&
+      [undefined,"rejected"].includes(p.assets.findLast(a=>a.kind===j.kind&&a.slot===j.slot)?.review?.state));
+  }
+  function batchPrompt(p,batch,jobs){
+    const first=jobs[0].agent;
+    return "先读 "+guide()+"。在已配对的"+kind(first.kind)+"工作位 "+first.workerId.slice(0,8)+
+      " 上，只处理项目 "+p.id+" 的批次 "+batch+"。使用 pet_agent_next 或 agent-next 按顺序领取，最多 "+
+      jobs.length+" 项，每次只用返回的 grant 交回一份素材。重复领取须恢复原工作。遇到 done、stopped、授权结束、失败或费用立即停止。不得代审或对外投稿。";
+  }
+  function batchHeader(p,subtitle){
+    const box=el("div",null,{class:"agent-batch-heading"});
+    const master=p.assets.findLast(a=>["adult","base-10"].includes(a.slot)&&a.review?.state==="approved");
+    if(master)box.append(el("img",null,{alt:"",src:src(p,master)}));
+    const title=el("div");
+    title.append(el("strong",p.name),el("span",(p.target==="classroom"?"Class":"幻兽学院")+"  ·  "+subtitle));
+    box.append(title);
+    return box;
+  }
+  function assignBatch(p){
+    const d=modal("批量分工"),jobs=available(p),rows=[];
+    d.classList.add("agent-batch-dialog");
+    const content=el("div",null,{class:"agent-batch-scroll"});
+    content.append(batchHeader(p,jobs.length+" 项可分配"),el("p","参考图通过后，助手按顺序交回，审核由你完成。本批不附带平台数据，不授权付费或投稿。",{class:"agent-subtitle"}));
+    const foot=el("footer"),count=el("strong",null,{"aria-live":"polite"});
+    const time=el("select",null,{"aria-label":"整批授权时长"});
+    for(const [value,title] of [[15,"15 分钟"],[60,"1 小时"],[240,"4 小时"]])time.append(el("option",title,{value}));
+    time.value="60";
+    const selected=()=>rows.filter(x=>x.box.checked);
+    const submit=button("确认分工",async()=>{
+      const tasks=selected().map(({j,worker})=>({jobId:j.id,workerId:worker.value}));
+      const result=await owner("assign-batch",{projectId:p.id,revision:p.revision,confirm:true,minutes:Number(time.value),tasks});
+      d.close();await load();
+      if(inQueue()&&project()?.id===p.id)batchDetails(project(),result.batch);
+    },"primary");
+    const update=()=>{
+      const n=selected().length;
+      submit.disabled=n<2;
+      count.textContent=n<2?"至少选 2 项":"已选 "+n+" 项";
+    };
+    for(const k of ["image","video"]){
+      const subset=jobs.filter(j=>j.kind===k);
+      if(!subset.length)continue;
+      const box=el("section",null,{class:"agent-batch-group"}),worker=el("select",null,{"aria-label":kind(k)+"助手"});
+      const head=el("div",null,{class:"agent-batch-head"}),slots=el("div",null,{class:"agent-slot-grid"});
+      const all=button("全选"+kind(k),()=>{
+        const group=rows.filter(x=>x.worker===worker),next=!group.every(x=>x.box.checked);
+        for(const row of group)row.box.checked=next;
+        sync();
+      });
+      const sync=()=>{
+        all.textContent=(rows.filter(x=>x.worker===worker).every(x=>x.box.checked)?"取消全选":"全选")+kind(k);
+        update();
+      };
+      for(const w of desk().profiles.filter(w=>w.kind===k))worker.append(el("option",tag(w),{value:w.id}));
+      head.append(el("strong",k==="image"?"形态与套装":"动作与进化"),all);
+      for(const j of subset){
+        const label=el("label"),input=el("input",null,{type:"checkbox"});
+        rows.push({j,box:input,worker});
+        input.onchange=sync;
+        label.append(input,el("span",j.label));slots.append(label);
+      }
+      box.append(head,worker,slots);content.append(box);
+    }
+    foot.className="agent-batch-footer";
+    foot.append(count,time,submit);
+    d.append(content,foot);
+    update();
+  }
+  function batchDetails(p,batch){
+    const d=modal("交给协作助手");
+    const tasks=p.jobs.filter(j=>j.agent?.batch===batch&&pending(j));
+    d.append(batchHeader(p,"批次 "+batch.slice(0,8)),el("p","将各自的指令发给对应助手。工作位只可领取自己的任务，已交回的文件会留在原作品中。",{class:"agent-subtitle"}));
+    for(const id of new Set(tasks.map(j=>j.agent.workerId))){
+      const group=tasks.filter(j=>j.agent.workerId===id),a=group[0].agent;
+      const part=el("section",null,{class:"agent-batch-group"}),head=el("div",null,{class:"agent-batch-head"});
+      head.append(el("strong",a.name+" · "+kind(a.kind)),el("span",id.slice(0,8)));
+      part.append(head,el("p",group.map(j=>j.label).join("、")));
+      if(blocked(a))part.append(el("small","授权已停止或到期，请收回剩余任务。"));
+      else{
+        const footer=el("div",null,{class:"agent-batch-head"});
+        footer.append(el("small",clock(a.expiresAt)+" 到期 · 剩 "+group.length+" 项"),
+          button("复制"+kind(a.kind)+"指令",async()=>{
+            if(blocked(a))throw Error("授权已结束，请返回队列。");
+            await copy(batchPrompt(p,batch,group));
+          },"primary"));
+        part.append(footer);
+      }
+      d.append(part);
+    }
+    const foot=el("footer");
+    if(tasks.length){
+      const stop=button("收回未交付任务",async()=>{
+        if(!stop.dataset.confirm){
+          stop.dataset.confirm="true";stop.textContent="确认收回本批剩余任务";return;
+        }
+        await owner("revoke-batch",{projectId:p.id,batch,confirm:true});
+        d.close();await load();message("未交回的任务已收回，已交回的素材保留。");
+      });
+      foot.append(stop);
+    }else d.append(el("p","本批次已没有待交回的任务。"));
+    foot.append(button("完成",()=>d.close(),"primary"));d.append(foot);
+  }
+  function batchRows(p,panel){
+    for(const batch of new Set(p.jobs.filter(j=>j.agent?.batch&&pending(j)).map(j=>j.agent.batch))){
+      const group=p.jobs.filter(j=>j.agent?.batch===batch),left=group.filter(pending);
+      const row=el("div",null,{class:"agent-batch-line"});
+      const body=el("div");
+      body.append(el("strong","批次 "+batch.slice(0,8)+" · "+left.length+" 项待交回"),
+        el("span",[...new Set(left.map(j=>j.agent.name))].join("、")+" · "+
+          (blocked(left[0].agent)?"已停止或到期":clock(left[0].agent.expiresAt)+" 到期")));
+      row.append(body,button("查看分工",()=>batchDetails(p,batch)));
+      panel.append(row);
+    }
+  }
   function actions(box,p,j){
     if(!desk())return;
     if(j.ready&&!desk().paused)box.append(button("分配给 AI",()=>assign(p,j),"agent-action"));
     if(pending(j)){
-      if(!blocked(j.agent))box.append(button("任务指令",()=>share(j),"agent-action"));
+      if(!blocked(j.agent)&&!j.agent.batch)box.append(button("任务指令",()=>share(j),"agent-action"));
       box.append(button("收回任务",async()=>{
         await owner("revoke",{projectId:p.id,jobId:j.id,grant:j.agent.id});
         await load();message("已收回，原工作位不能继续交回。");
@@ -219,6 +335,8 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
       el("p","本作已授权 "+running.length+" 项　已交回 "+received.length+" 份　本机通过 "+ready.length+" 份"));
     if(pendingRows.length>running.length)
       body.append(el("p","有 "+(pendingRows.length-running.length)+" 项已停止或过期，可收回重新分配。"));
+    if(desk().batches&&!desk().paused&&available(p).length>=2)
+      tools.append(button("批量分工",()=>assignBatch(p),"agent-main"));
     tools.append(button("接入说明",()=>document.querySelector("#ai-help").click()));
     if(workers.length){
       const paused=desk().paused;
@@ -229,6 +347,7 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
       tools.lastElementChild.title="作用于当前工作区全部单项授权，不影响原有人工制作";
     }
     section.append(body,tools);panel.append(section);
+    batchRows(p,panel);
     if(received.length){
       const list=el("div",null,{class:"agent-counts","aria-label":"本机协作记录"});
       for(const a of received.slice().reverse()){
@@ -281,6 +400,10 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
       }
       for(const a of p.assets)if(a.agent&&a.review?.state==="pending")review++;
       for(const e of (p.events||[]).slice(-30)){
+        if(e.batch&&e.tasks){
+          logs.push({id:e.id,worker:"主理人",at:e.at,message:(e.type==="agent-batch-assigned"?"批量分工":"收回剩余任务")+" · "+p.name+" · "+e.tasks.length+" 项"});
+          continue;
+        }
         if(!e.grant)continue;
         const action={"agent-assigned":"分配任务","agent-claimed":"接手任务","agent-revoked":"收回任务","artifact-attached":"交回素材"}[e.type];
         if(action)logs.push({id:e.id,worker:e.worker,at:e.at,message:action+" · "+p.name+" · "+(jobs.get(e.jobId)?.label||"作品")});
