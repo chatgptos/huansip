@@ -1,0 +1,202 @@
+// The existing AI queue hosts scoped collaborations. No second client or credentials in the page.
+window.agentPanel=function({api,el,button,copy,load,message,project,openProject,viewAsset,src,getState,inQueue,redraw}){
+  const desk=()=>getState()?.agentDesk;
+  const owner=(action,body={})=>api("/api/agents/v1/"+action,body);
+  const kind=k=>k==="video"?"视频":"图片";
+  const tag=w=>w.name+" · "+kind(w.kind)+" · "+w.id.slice(0,8);
+  const clock=value=>new Date(value).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+  const pending=j=>j.agent&&j.agent.state!=="delivered";
+  const blocked=a=>desk().paused||a.epoch!==desk().epoch||Date.parse(a.expiresAt)<=Date.now();
+  const guide=()=>{
+    const rev=getState().doctor.build?.commit;
+    return /^[a-f0-9]{40}$/.test(rev)
+      ?"https://raw.githubusercontent.com/chatgptos/huansip/"+rev+"/references/agent-desk.md"
+      :"当前安装包 references/agent-desk.md";
+  };
+  function label(j){
+    const a=j.agent;
+    if(!pending(j))return "已交回";
+    if(a.epoch!==desk().epoch||desk().paused)return "已停止";
+    if(blocked(a))return "授权到期";
+    return a.state==="active"?"已接手":"等待接手";
+  }
+  function description(j){
+    const a=j.agent;
+    return a.name+" · "+(pending(j)?blocked(a)?"请收回后再分配":clock(a.expiresAt)+" 到期":clock(a.deliveredAt)+" 交回，审核结果见图片与视频");
+  }
+  function taskPrompt(j){
+    return "请阅读 "+guide()+"。只用已配对的本机客户端核对授权，接手编号 "+j.agent.id+" 的"+kind(j.kind)+"任务。交回一份合格文件后停止。禁止付费、代审或对外投稿。";
+  }
+  function modal(title){
+    const d=el("dialog",null,{class:"agent-dialog","aria-label":title}),head=el("header");
+    const close=button("×",()=>d.close());
+    close.setAttribute("aria-label","关闭");
+    head.append(el("h2",title),close);d.append(head);
+    document.body.append(d);
+    const leave=()=>d.close();
+    window.addEventListener("hashchange",leave);
+    d.onclose=()=>{window.removeEventListener("hashchange",leave);d.remove();};
+    d.showModal();
+    return d;
+  }
+  function intro(container){
+    const explain=el("div",null,{class:"agent-help"});
+    explain.append(el("strong","一位助手，一项任务"),
+      el("p","在软件目录打开 PowerShell，复制配对命令交给本机操作者。每个工作位使用独立的私有配置文件。"),
+      el("p","配对后在作品的「AI任务」里核对编号并分配。作者决定审核和投稿，助手只能交回本次素材。"));
+    const tools=el("div",null,{class:"agent-tools"});
+    for(const k of ["image","video"]){
+      const name=k==="image"?"StudioArt":"StudioVideo";
+      const cmd='node scripts/studio.cjs agent-pair --profile "$env:USERPROFILE\\'+name+'.agent.json" --worker '+name+' --kind '+k;
+      tools.append(button("复制"+kind(k)+"配对命令",()=>copy(cmd)));
+    }
+    tools.append(button("复制协作规则",()=>copy(guide())));
+    explain.append(tools);
+    if(desk()?.profiles.length){
+      explain.append(el("p","本机已配对　"+desk().profiles.map(tag).join("　")));
+    }
+    container.replaceChildren(explain);
+  }
+  async function assign(p,j){
+    const d=modal("分配给 AI");
+    d.append(el("p",p.name+"　/　"+j.label+"　/　"+kind(j.kind),{class:"agent-subtitle"}));
+    const profiles=desk().profiles.filter(w=>w.kind===j.kind);
+    if(!profiles.length){
+      const section=el("section");
+      intro(section);
+      d.append(el("p","当前没有已配对的"+kind(j.kind)+"助手。"),section,
+        button("已配对，刷新工作位",async()=>{await load();d.close();
+          const next=project()?.jobs.find(t=>t.id===j.id);
+          if(next?.ready)await assign(project(),next);
+        },"primary"));
+      return;
+    }
+    const worker=el("select",null,{"aria-label":"接手工作位"}),time=el("select",null,{"aria-label":"授权时长"});
+    for(const w of profiles)worker.append(el("option",tag(w),{value:w.id}));
+    for(const value of [15,60,240])time.append(el("option",value===15?"15 分钟":(value/60)+" 小时",{value}));
+    time.value="60";
+    const field=(title,input)=>{const l=el("label",title);l.append(input);return l;};
+    const hint=el("div",null,{class:"agent-help"});
+    hint.append(el("strong","授权范围"),el("p","允许读取这一项的制作要求和已审参考图，交回一份待审文件。请核对配对编号。"),
+      el("p","没有付款、审核或发布权限。可随时收回。"));
+    const foot=el("footer");
+    foot.append(button("取消",()=>d.close()),button("确认分配",async()=>{
+      const result=await owner("assign",{projectId:p.id,jobId:j.id,workerId:worker.value,minutes:Number(time.value),revision:p.revision,confirm:true});
+      d.close();
+      await load();
+      const next=project()?.jobs.find(t=>t.agent?.id===result.agent.id);
+      if(next&&pending(next))share(next);
+    },"primary"));
+    d.append(field("接手工作位",worker),field("授权时长",time),hint,foot);
+    worker.focus();
+  }
+  function share(j){
+    const d=modal("交给 "+j.agent.name);
+    const foot=el("footer");
+    foot.append(button("完成",()=>d.close()),button("复制任务指令",async()=>{
+      if(blocked(j.agent))throw Error("授权已结束，请返回队列。");
+      await copy(taskPrompt(j));
+    },"primary"));
+    d.append(el("p","只发送以下文字给已配对的本机助手，配置文件请留在本机。"),
+      el("pre",taskPrompt(j),{class:"agent-prompt"}),foot);
+  }
+  function actions(box,p,j){
+    if(!desk())return;
+    if(j.ready&&!desk().paused)box.append(button("分配给 AI",()=>assign(p,j),"agent-action"));
+    if(pending(j)){
+      if(!blocked(j.agent))box.append(button("任务指令",()=>share(j),"agent-action"));
+      box.append(button("收回任务",async()=>{
+        await owner("revoke",{projectId:p.id,jobId:j.id,grant:j.agent.id});
+        await load();message("已收回，原工作位不能继续交回。");
+      }));
+    }
+    if(j.agent?.state==="delivered"){
+      const asset=p.assets.find(a=>a.id===j.agent.assetId);
+      if(asset)box.append(button("查看产物",()=>viewAsset(p,asset),"agent-action"));
+    }
+  }
+  function summary(panel,p){
+    if(!desk())return;
+    const section=el("section",null,{class:"agent-strip","aria-label":"单项协作"});
+    const body=el("div"),tools=el("div",null,{class:"agent-tools"});
+    const pendingRows=p.jobs.filter(pending), workers=desk().profiles;
+    const received=p.assets.filter(a=>a.agent);
+    const ready=received.filter(a=>a.review?.state==="approved");
+    const running=pendingRows.filter(j=>!blocked(j.agent));
+    body.append(el("strong",desk().paused?"单项协作已暂停":"协作助手 · "+workers.length+" 个已配对"),
+      el("p","本作已授权 "+running.length+" 项　已交回 "+received.length+" 份　本机通过 "+ready.length+" 份"));
+    if(pendingRows.length>running.length)
+      body.append(el("p","有 "+(pendingRows.length-running.length)+" 项已停止或过期，可收回重新分配。"));
+    tools.append(button("接入说明",()=>document.querySelector("#ai-help").click()));
+    if(workers.length){
+      const paused=desk().paused;
+      tools.append(button(paused?"恢复协作":"暂停协作",async()=>{
+        await owner(paused?"resume":"pause");await load();
+        message(paused?"可重新分配。已停止的旧授权保持失效。":"全部作品的单项授权已停止。外部工具需另行停止。");
+      }));
+      tools.lastElementChild.title="作用于当前工作区全部单项授权，不影响原有人工制作";
+    }
+    section.append(body,tools);panel.append(section);
+    if(received.length){
+      const list=el("div",null,{class:"agent-counts","aria-label":"本机协作记录"});
+      for(const a of received.slice().reverse()){
+        const result={pending:"待审",approved:"已通过",rejected:"已退回"}[a.review?.state]||"待核对";
+        const card=button("",()=>viewAsset(p,a),"agent-delivery");
+        const preview=a.kind==="image"?a:p.assets.findLast(t=>t.slot==="adult"&&t.review?.state==="approved");
+        const frame=el("span",null,{class:"agent-frame"});
+        if(preview)frame.append(el("img",null,{src:src(p,preview),alt:"",loading:"lazy"}));
+        if(a.kind==="video")frame.append(el("span","▶",{class:"agent-play","aria-hidden":"true"}));
+        const label=el("span",null,{class:"agent-delivery-name"});
+        label.append(el("strong",getState().labels[a.slot]||a.slot),el("span",a.agent.name+" · "+(a.kind==="image"?"图片":a.duration.toFixed(1)+" 秒")));
+        card.append(frame,label,el("span",result,{class:"agent-result "+a.review?.state}));
+        card.title="查看原尺寸与审核";
+        list.append(card);
+      }
+      panel.append(list);
+    }
+  }
+  // Piggyback the existing activity cadence and only read the open project in the task tab.
+  async function refresh(){
+    if(!desk()||!inQueue()||document.querySelector("dialog[open]"))return;
+    const p=project(), state=getState();
+    const reply=await api("/api/agents/v1/progress?"+new URLSearchParams({id:p.id,revision:p.revision}));
+    if(state!==getState()||!inQueue()||project()!==p||document.querySelector("dialog[open]"))return;
+    const target=document.querySelector("#panel .job[data-expiry]");
+    const expired=target&&Array.from(document.querySelectorAll("#panel .job[data-expiry]")).some(e=>Date.parse(e.dataset.expiry)<=Date.now());
+    if(!reply.project&&!expired&&JSON.stringify(state.agentDesk)===JSON.stringify(reply.roster))return;
+    state.agentDesk=reply.roster;
+    if(reply.project)state.projects[state.projects.indexOf(p)]=reply.project;
+    const focused=document.activeElement, row=focused?.closest("[data-job]")?.dataset.job;
+    const scrollY=window.scrollY;
+    redraw(project());
+    if(window.scrollY!==scrollY)window.scrollTo(0,scrollY);
+    if(row)Array.from(document.querySelectorAll("#panel .job button")).find(b=>
+      b.closest("[data-job]").dataset.job===row&&b.textContent===focused.textContent)?.focus({preventScroll:true});
+  }
+  function includeActivity(data){
+    const roster=desk();
+    if(!roster?.profiles.length)return;
+    const logs=[];
+    let active=0,offered=0,review=0;
+    for(const p of getState().projects){
+      const jobs=new Map();
+      for(const j of p.jobs){
+        jobs.set(j.id,j);
+        if(pending(j)&&!blocked(j.agent)){
+          if(j.agent.state==="active")active++;
+          else offered++;
+        }
+      }
+      for(const a of p.assets)if(a.agent&&a.review?.state==="pending")review++;
+      for(const e of p.events.slice(-30)){
+        if(!e.grant)continue;
+        const action={"agent-assigned":"分配任务","agent-claimed":"接手任务","agent-revoked":"收回任务","artifact-attached":"交回素材"}[e.type];
+        if(action)logs.push({id:e.id,worker:e.worker,at:e.at,message:action+" · "+p.name+" · "+(jobs.get(e.jobId)?.label||"作品")});
+      }
+    }
+    data.logs=data.logs.concat(logs).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,40);
+    data.agentSummary=[roster.paused?"单项协作已暂停":roster.profiles.length+" 个助手已配对",
+      active&&active+" 项已接手",offered&&offered+" 项等接手",review&&review+" 份待审核"].filter(Boolean).join(" · ");
+  }
+  return {intro,summary,actions,description,label,refresh,blocked,includeActivity};
+};

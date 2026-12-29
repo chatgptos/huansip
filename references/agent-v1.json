@@ -1,0 +1,85 @@
+{
+  "schema": "huansip.agent.v1",
+  "guide": "references/agent-desk.md",
+  "skill": "SKILL.md",
+  "transport": "local-cli",
+  "owner": "local-workbench",
+  "roles": [
+    "image",
+    "video"
+  ],
+  "limits": {
+    "filesPerGrant": 1,
+    "paidCredits": 0,
+    "minutes": [
+      15,
+      60,
+      240
+    ],
+    "externalActions": false
+  },
+  "targets": {
+    "academy": {
+      "images": 5,
+      "videos": 4,
+      "release": "owner-authorized-private-draft"
+    },
+    "classroom": {
+      "images": 20,
+      "videos": 0,
+      "release": "separate-authorized-class-draft"
+    }
+  },
+  "commands": {
+    "agent-pair": [
+      "profile",
+      "worker",
+      "kind"
+    ],
+    "agent-inbox": [
+      "profile"
+    ],
+    "agent-work": [
+      "profile",
+      "id",
+      "grant"
+    ],
+    "agent-upload": [
+      "profile",
+      "id",
+      "grant",
+      "file"
+    ]
+  },
+  "harness": [
+    "pet_agent_inbox",
+    "pet_agent_work",
+    "pet_agent_deliver"
+  ],
+  "states": [
+    "offered",
+    "active",
+    "expired",
+    "stopped",
+    "delivered"
+  ],
+  "review": [
+    "pending",
+    "approved",
+    "rejected"
+  ],
+  "errors": {
+    "AGENT_400": "invalid input",
+    "AGENT_403": "unpaired, stopped, expired or revoked",
+    "AGENT_404": "missing project",
+    "AGENT_409": "state changed, read inbox",
+    "AGENT_413": "file too large",
+    "AGENT_422": "check media quality",
+    "AGENT_423": "workspace busy, read before retry"
+  },
+  "feedback": {
+    "local": "agent-inbox",
+    "remote": "owner only",
+    "points": "not-issued"
+  }
+}

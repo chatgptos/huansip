@@ -1,0 +1,140 @@
+// Offline only. Use approved local sample files and a new directory on each run.
+const fs=require("node:fs"),path=require("node:path"),os=require("node:os"),cp=require("node:child_process");
+const {once}=require("node:events"),assert=require("node:assert/strict"),crypto=require("node:crypto");
+const base=path.resolve(process.env.S5_RELEASE_DIR||path.join(__dirname,".."));
+const {chromium}=require(path.join(base,"node_modules/playwright-core"));
+const entry=path.join(base,"scripts/studio.cjs");
+const {createBridge}=require(path.join(base,"integrations/deepseek-harness/bridge.cjs"));
+const hash=f=>crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+async function run(){
+  const [origin,other,shots]=process.argv.slice(2).map(p=>fs.realpathSync(p));
+  const source=path.join(origin,"project.json"),initial=hash(source),sample=JSON.parse(fs.readFileSync(source));
+  const orig=slot=>{
+    const a=sample.assets.find(a=>a.slot===slot&&sample.published.assetIds.includes(a.id));
+    const file=fs.realpathSync(path.join(origin,a.file));
+    assert(file.startsWith(origin+path.sep)&&hash(file)===a.sha256);
+    return file;
+  };
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),"hs-agent-s5-"));
+  const workspace=path.join(home,"studio"),art=path.join(home,"art");
+  const profile=k=>path.join(home,k+".agent.json");
+  const cmd=(operation,...args)=>JSON.parse(cp.execFileSync(process.execPath,[entry,operation,"--workspace",workspace,...args],
+    {windowsHide:true,timeout:45000,encoding:"utf8"}));
+  const image=(op,...args)=>cmd("agent-"+op,"--profile",profile("image"),...args);
+  const projectId="s5-bamboo",classId="s5-class";
+  const create=(id,name,target)=>cmd("create","--json",JSON.stringify({name,id,target,identity:"使用本机已有作品进行离线协作交付和原尺寸审核验证"}));
+  const academy=create(projectId,sample.name,"academy"),classroom=create(classId,"龙猫","classroom");
+  const adult=academy.jobs.find(j=>j.slot==="adult"),feeding=academy.jobs.find(j=>j.slot==="feeding");
+  const classArt=classroom.jobs.find(j=>j.slot==="base-10");
+  const paint=image("pair","--worker","云朵画师","--kind","image");
+  const movie=cmd("agent-pair","--profile",profile("video"),"--worker","月光动画","--kind","video");
+  const bridge=createBridge({studioEntry:entry,workspace,artifactRoot:art,agentProfile:profile("video")});
+  const file=orig("feeding");
+  fs.copyFileSync(file,path.join(art,path.basename(file)),fs.constants.COPYFILE_EXCL);
+  const child=cp.fork(entry,["serve","--port","0","--workspace",workspace],{cwd:base,silent:true,windowsHide:true});
+  let browser,page;
+  const errors=[];
+  try{
+    const [{url}]=await once(child,"message",{signal:AbortSignal.timeout(35000)});
+    assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/);
+    const guide=await fetch(url+"/api/agents/v1/guide").then(r=>r.json());
+    assert.deepEqual(guide,cmd("agent-guide"));
+    assert.equal((await fetch(url+"/api/agents/v1/pause",{method:"POST",body:"{}"})).status,403);
+    browser=await chromium.launch({channel:process.env.CLASS_TEST_BROWSER||"msedge",headless:true});
+    const context=await browser.newContext({viewport:{width:1360,height:890},reducedMotion:"reduce"});
+    context.setDefaultTimeout(9500);
+    await context.route("**/*",r=>{
+      const u=new URL(r.request().url());
+      if(u.origin===url||["data:","blob:"].includes(u.protocol))return r.continue();
+      errors.push(u.origin);return r.abort();
+    });
+    page=await context.newPage();
+    page.on("pageerror",e=>errors.push(e.message));
+    const btn=(scope,name)=>scope.getByRole("button",{name,exact:true});
+    const queue=async id=>{await page.goto(url+"/#project="+id+"&tab=jobs");await page.getByText("AI制作队列",{exact:true}).waitFor();};
+    const row=j=>page.locator('[data-job="'+j.id+'"]');
+    const shot=async(name,scope=page)=>{
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"overflow");
+      await scope.screenshot({path:path.join(shots,name+".png"),animations:"disabled"});
+    };
+    const modal=page.locator("dialog.agent-dialog[open]");
+    const assign=async(j,w,photo)=>{
+      await btn(row(j),"分配给 AI").click();
+      const picker=modal.getByLabel("接手工作位");
+      assert.equal(await picker.inputValue(),w.id);
+      assert.equal(await picker.locator("option").count(),1);
+      if(photo)await shot(photo,modal);
+      await btn(modal,"确认分配").click();
+      const prompt=await modal.locator(".agent-prompt").textContent();
+      assert(!prompt.includes(home)&&!prompt.includes(sample.name)&&!prompt.includes(w.name));
+      const id=prompt.match(/[a-f0-9]{8}-[a-f0-9-]{27}/)[0];
+      await btn(modal,"完成").click();
+      return id;
+    };
+    await queue(projectId);
+    const first=await assign(adult,paint,"01-assign");
+    const args=["--id",projectId,"--grant",first];
+    assert.equal(image("work",...args).resume,false);
+    assert.equal(image("work",...args).resume,true);
+    await row(adult).getByText("已接手",{exact:true}).waitFor();
+    await page.evaluate(()=>scrollTo(0,0));await shot("02-queue");
+    const receipt=image("upload",...args,"--file",orig("adult"));
+    assert.equal(receipt.review,"pending");
+    assert.deepEqual(image("upload",...args,"--file",orig("adult")),receipt);
+    await btn(row(adult),"查看产物").click();
+    await page.locator("#asset-dialog[open]").waitFor();
+    const review=page.locator("#review-form");
+    for(const name of ["qualityConfirmed","identityConfirmed"])await review.locator("[name="+name+"]").check();
+    await review.locator("textarea").fill("仅在隔离工作区复核原有样例");
+    await btn(review,"审核通过").click();
+    await page.locator("#asset-dialog").waitFor({state:"hidden"});
+    await page.getByRole("tab",{name:"AI任务",exact:true}).click();
+    assert.equal(image("inbox").local.approved,1);
+    await page.setViewportSize({width:390,height:844});
+    const second=await assign(feeding,movie,"03-video-mobile");
+    const task={projectId,data:JSON.stringify({grant:second})};
+    const assignment=await bridge.run("agent-work",task);
+    assert.equal(assignment.references[0].sha256,hash(orig("adult")));
+    assert.equal((await bridge.status()).items.length,1);
+    const delivered=await bridge.run("agent-upload",{...task,file:path.basename(file)});
+    assert.equal(delivered.review,"pending");assert.equal(delivered.sha256,hash(file));
+    await row(feeding).getByText("已交回",{exact:true}).waitFor();
+    await page.locator(".agent-delivery").filter({hasText:"月光动画"}).click();
+    await page.locator("#asset-view video").evaluate(async v=>{v.muted=true;await v.play();});
+    await page.waitForFunction(()=>document.querySelector("#asset-view video")?.currentTime>0.1);
+    await btn(page.locator("#review-form"),"关闭").click();
+    await page.getByText(/2 个助手已配对.*1 份待审核/).waitFor();
+    await page.locator("#panel").evaluate(el=>el.scrollIntoView());
+    await shot("04-review-mobile");
+    await page.setViewportSize({width:1360,height:890});
+    await page.evaluate(()=>scrollTo(0,0));await shot("05-review");
+    await queue(classId);
+    const old=await assign(classArt,paint);
+    await btn(page,"暂停协作").click();
+    await btn(page,"恢复协作").click();
+    await row(classArt).getByText("已停止",{exact:true}).waitFor();
+    assert.equal(image("inbox").items.find(x=>x.grant===old).state,"stopped");
+    await btn(row(classArt),"收回任务").click();
+    const current=await assign(classArt,paint);
+    assert.notEqual(current,old);
+    const classArgs=["--id",classId,"--grant",current];
+    assert.equal(image("work",...classArgs).slot,"base-10");
+    assert.equal(image("upload",...classArgs,"--file",other).review,"pending");
+    await row(classArt).getByText("已交回",{exact:true}).waitFor();
+    const state=await fetch(url+"/api/state").then(r=>r.json());
+    for(const k of ["image","video"])assert(!JSON.stringify(state).includes(JSON.parse(fs.readFileSync(profile(k))).key));
+    assert.equal(state.projects.flatMap(p=>p.assets).length,3);
+    assert(state.projects.every(p=>!p.published));
+    assert.deepEqual(errors,[]);assert.equal(hash(source),initial);
+    console.log("PASS scoped desktop + mobile. Two clients, Academy image approval, reviewed reference, original MP4 via Harness, stop and reassign Class image. Three local artifacts, no external requests.");
+  }catch(e){
+    if(page){await page.screenshot({path:path.join(shots,"failure.png")}).catch(()=>{});
+      console.error("UI",errors.slice(0,2),await page.locator("#notice").textContent({timeout:500}).catch(()=>""));}
+    throw e;
+  }finally{
+    await browser?.close();
+    if(child.pid&&child.exitCode===null){const exit=once(child,"exit");child.kill();await exit;}
+    fs.rmSync(home,{recursive:true,force:true});
+  }
+}
+run().catch(e=>{console.error(e.message.slice(0,700));process.exitCode=1;});

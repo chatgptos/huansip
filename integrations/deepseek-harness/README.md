@@ -1,5 +1,7 @@
 # DeepSeek Harness 本地制作扩展
 
+**S5 单任务模式。** 在原配置中增加 `agentProfile`，指向主理人用 [配对命令](../../references/agent-desk.md) 创建的私有 .agent.json 绝对路径。该模式只注册 pet_agent_inbox、pet_agent_work、pet_agent_deliver，原通用工具停用。每次只配置一个身份，产物路径相对于 artifactRoot。受限宿主不开放 shell 和任意文件读取。省略该字段则保留原有可信操作模式。
+
 S1 · pet_academy_check 接收本机 projectId，复用工作台的 academy-check 核对五形态、四动作和本机版本。无需密钥。Class 的 class-refresh 复用工作台已连接的本人身份。缺作品号时先读 preflight，不能根据结果自动建稿、续传或送审。
 
 扩展0.1.0，适配官方 `@deepseek-ai/dsh@0.2.2-rc.5`，Node24.9以上。主应用继续使用自己的Node版本，不将智能体框架装进运营服务器。

@@ -17,3 +17,5 @@ data/
 exports/
 *.part
 S1-Class-*.json
+
+*.agent.json

@@ -79,7 +79,7 @@ class Studio {
       if (revision !== undefined && Number(revision) !== p.revision)
         fail("记录已更新，请重新载入后操作", 409);
       const event = work(p);
-      return this.save(p, event);
+      return event===null ? p : this.save(p, event);
     });
   }
   create(input) {
@@ -244,6 +244,10 @@ class Studio {
     });
   }
   assertWorker(job, input) {
+    if(job?.agent){
+      const {held,authorized}=require("./agent-desk.cjs");
+      if(held(job)&&!input[authorized])fail("该项已单独授权，请先在制作队列撤销授权",409);
+    }
     if (
       input.workerId &&
       (!job ||
@@ -284,6 +288,7 @@ class Studio {
     });
   }
   attach(id, input, file) {
+    const {authorized,held}=require("./agent-desk.cjs");
     const kind = input.kind,
       slot = input.slot;
     const profile=required(this.read(id));
@@ -295,10 +300,21 @@ class Studio {
       const job =
         p.jobs.find((j) => j.id === input.jobId) ||
         [...p.jobs].reverse().find((j) => j.kind === kind && j.slot === slot && !j.supersededBy);
+      const reserved=p.jobs.find(j=>j.kind===kind && j.slot===slot && held(j));
+      if(reserved&&reserved!==job)fail("该项已有协作授权，不能从旧任务写入",409);
       this.assertWorker(job, input);
       const same = p.assets.find(
         (a) => a.kind === kind && a.slot === slot && a.sha256 === meta.sha256,
       );
+      if(input[authorized]){
+        input[authorized](p,job);
+        if(job.agent.state==="delivered"){
+          if(same?.id===job.agent.assetId)return null;
+          fail("这项任务已交付，不能覆盖原结果",409);
+        }
+        if(job.agent.state!=="active"||same)fail("请核对授权或更换重复的产物",409);
+        if(media.warnings(meta,kind,p.quality).length)fail("请按原作品画质和音轨要求交付",422);
+      }
       if (same) return { type: "same-artifact", assetId: same.id };
       if (!job || job.kind !== kind || job.slot !== slot) fail("素材与任务不匹配");
       if (input.workerId && job.status === "completed")
@@ -307,7 +323,7 @@ class Studio {
         target = path.join(path.dirname(this.file(id)), rel);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       if (!fs.existsSync(target)) fs.copyFileSync(file, target, fs.constants.COPYFILE_EXCL);
-      else if (media.sha(fs.readFileSync(target)) !== meta.sha256) fail("同名素材摘要冲突", 409);
+      if (fs.lstatSync(target).isSymbolicLink() || media.sha(fs.readFileSync(target)) !== meta.sha256) fail("同名素材摘要冲突", 409);
       const asset = {
         id: uid(),
         kind,
@@ -321,10 +337,16 @@ class Studio {
         review: { state: "pending", note: "等待逐张/逐段检查" },
         masterAssetId: text(input.masterAssetId, 100) || null,
       };
+      if(input[authorized]){
+        job.agent.state="delivered";
+        job.agent.assetId=asset.id;
+        job.agent.deliveredAt=asset.createdAt;
+        asset.agent={workerId:job.agent.workerId,grant:job.agent.id,name:job.agent.name};
+      }
       p.assets.push(asset);
       job.assetId = asset.id;
       job.status = "completed";
-      return { type: "artifact-attached", jobId: job.id, assetId: asset.id, sha256: asset.sha256 };
+      return { type: "artifact-attached", jobId: job.id, assetId: asset.id, sha256: asset.sha256, ...(asset.agent?{grant:asset.agent.grant,worker:asset.agent.name,workerId:asset.agent.workerId}:{}) };
     });
   }
   review(id, input) {
@@ -448,8 +470,8 @@ class Studio {
       formLevelStarts: p.formLevelStarts,
       quality: p.quality,
       identity: p.identity,
-      assets,
-      jobLedger: p.jobs.map(({ lease, ...j }) => j),
+      assets: assets.map(({agent,...asset})=>asset),
+      jobLedger: p.jobs.map(({ lease,agent,...j }) => agent?{...j,worker:"local-agent"}:j),
     };
     return {manifest, bytes:Buffer.from(JSON.stringify(manifest, null, 2) + "\n")};
   }

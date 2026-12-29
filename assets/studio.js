@@ -21,6 +21,7 @@
     query = "";
   const names = {
       queued: "等待AI",
+      assigned: "已分配",
       claimed: "已领取",
       quoted: "待确认报价",
       running: "平台生成中",
@@ -87,17 +88,19 @@
     if (polling || document.hidden) return;
     polling = true;
     try {
-      const data = await api("/api/activity"),
-        working = data.workers.filter((w) => w.state === "working"),
+      const data = await api("/api/activity");
+      if(state){
+        await agents.refresh().catch(()=>{});
+        agents.includeActivity(data);
+      }
+      const working = data.workers.filter((w) => w.state === "working"),
         waiting = data.workers.filter((w) => w.state === "waiting");
       $("#worker-dot").dataset.working = String(working.length > 0);
       $("#worker-label").textContent = working.length
         ? working.length + "个AI工作位处理中"
         : waiting.length
           ? "任务等待AI继续更新"
-          : data.workers.length
-            ? "AI已连接 · 暂无在做任务"
-            : "等待AI接入";
+          : data.agentSummary || (data.workers.length ? "AI已连接 · 暂无在做任务" : "等待AI接入");
       const key = data.logs[0]?.id || "";
       if (key !== lastActivity) {
         lastActivity = key;
@@ -132,6 +135,8 @@
     return current(p, "image", p.target === 'classroom' ? 'base-10' : 'adult') || p.assets.find((a) => a.kind === "image");
   }
   const skins = window.skinPanel({api, el, src, projects:()=>state.projects, openProject});
+  const agents=window.agentPanel({api,el,button,copy,load,message,project,openProject,viewAsset,src,
+    getState:()=>state,inQueue:()=>tab==="jobs"&&!!project()&&!$("#panel").closest("[hidden]"),redraw:renderDetail});
   const openSkins = (p, pack=false) => {
     skins.select(p, pack);
     selected=null;
@@ -441,6 +446,7 @@
   }
   function jobs(p, panel) {
     const s = surface("AI制作队列");
+    agents.summary(s,p);
     s.append(
       el(
         "p",
@@ -453,10 +459,10 @@
         body = el("div", null, { class: "job-content" });
       body.append(
         el("h3", state.labels[j.slot] + " · " + kinds[j.kind]),
-        badge(names[j.status] || j.status, j.ready ? "good" : ""),
+        badge(j.agent?agents.label(j):names[j.status] || j.status, j.ready ? "good" : ""),
         el(
           "p",
-          j.ready
+          j.agent ? agents.description(j) : j.ready
             ? "参考图已齐，可以领取"
             : j.status === "queued"
               ? "等待审核通过的成年 / 究极参考图"
@@ -466,7 +472,7 @@
       body.append(
         el(
           "p",
-          j.cost
+          j.agent?"单项授权 · 不含付费和平台发布权限":j.cost
             ? (j.cost.historical ? "历史 · " : "") +
                 (j.cost.charged ? "已扣 " : "报价 ") +
                 j.cost.credits +
@@ -474,19 +480,22 @@
             : "未登记统一积分，不按0计算",
         ),
       );
+      if(j.agent&&j.agent.state!=="delivered"&&!agents.blocked(j.agent))row.dataset.expiry=j.agent.expiresAt;
       if (j.generation?.id) body.append(el("p", "平台任务 " + j.generation.id));
       const actions = el("div", null, { class: "job-actions" });
       actions.append(
         button("提示词", () => showPrompt(p, j)),
+      );
+      agents.actions(actions,p,j);
+      if(!j.agent)actions.append(
         button("复制给AI", () =>
           copy(
             JSON.stringify(
               {
                 skill: "hsxy-pet-production",
-                workspace: state.doctor.workspace,
                 projectId: p.id,
                 projectRevision: p.revision,
-                ...j,
+                jobId:j.id,kind:j.kind,slot:j.slot,label:j.label,prompt:j.prompt,
               },
               null,
               2,
@@ -560,12 +569,15 @@
             "same-artifact": "复用已有文件",
             reviewed: "素材审核",
             claimed: "AI领取任务",
+            "agent-assigned":"授权单项任务",
+            "agent-claimed":"AI 接手制作",
+            "agent-revoked":"收回协作任务",
             "provider-status": "平台进度",
             "published-local": "已存入本机",
             "unpublished-local": "本地下架",
           }[e.type] || e.type,
         ),
-        el("p", e.note || e.assetId || e.jobId || e.publicationId || ""),
+        el("p", (e.worker?e.worker+" · ":"")+(e.note || e.assetId || e.jobId || e.publicationId || "")),
       );
       ul.append(li);
     }
@@ -619,7 +631,7 @@
           "SHA " +
           a.sha256.slice(0, 16),
       ),
-      el("p", a.source),
+      el("p", a.agent?"协作交回 · "+a.agent.name:a.source),
       el("p", !Array.isArray(a.warnings) ? "旧稿缺少质检记录，请核对原图。" :
         a.warnings.join("；") || "已通过尺寸与格式检查，还需人工核对画质。", {
         class: !Array.isArray(a.warnings) || a.warnings.length ? "warning-text" : "",
@@ -668,6 +680,7 @@
       "请使用 $hsxy-pet-production。\n工作区：" +
       state.doctor.workspace +
       "\n先运行 work 自动领取可执行任务；保存返回的workerId、jobId、projectId和lease。\n执行真实生成工具，heartbeat记录进度，再用upload上传并做原尺寸审核。\n继续时提供原workerId/lease，有平台ID先查原任务，不重复付费。";
+    agents.intro($("#agent-intro"));
     $("#ai-help-dialog").showModal();
   };
   $("#copy-ai-work").onclick = () => run(() => copy($("#ai-work-command").textContent));

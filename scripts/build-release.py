@@ -19,8 +19,8 @@ BRANCH = "codex/huansip-p3-workbench"
 ENTRY = "启动生产台.cmd"
 ALLOWED = {
     "LICENSE", "README.md", "SKILL.md", ENTRY, "S1-Class.cmd", "package.json", "package-lock.json",
-    "docs/p3/CONTRACTS.md",
-    "assets/skins.js", "assets/skins.css",
+    "docs/p3/CONTRACTS.md", "references/agent-desk.md", "references/agent-v1.json",
+    "assets/skins.js", "assets/skins.css", "assets/agents.js", "assets/agents.css",
     "assets/studio.js", "assets/studio.css", "assets/studio.html", "assets/drafts.js",
     "assets/drafts.css", "assets/logo.svg", "assets/insights.js", "assets/insights.css",
     "integrations/deepseek-harness/README.md", "integrations/deepseek-harness/bridge.cjs",
@@ -94,7 +94,7 @@ def gather(commit, dependency):
             check(name not in files, "Duplicate dependency entry")
             files[name]=tar.extractfile(item).read()
     check(json.loads(files[module+"package.json"])["version"]==dep["version"] and module+"LICENSE" in files,"Bad dependency")
-    manifest={"channel":"S4-candidate" if b"classWishes:1" in files["scripts/studio.cjs"] else "S3-candidate","skins":1,"skinTransfer":1,"skinFitting":1,"skinAnchors":1,"classOutfits":1,"academyOutfits":1,"skinRestore":1,"petInsights":1,"version":package["version"],"commit":commit,
+    manifest={"channel":"S5-candidate" if b"agentDesk:1" in files["scripts/studio.cjs"] else "S4-candidate" if b"classWishes:1" in files["scripts/studio.cjs"] else "S3-candidate","skins":1,"skinTransfer":1,"skinFitting":1,"skinAnchors":1,"classOutfits":1,"academyOutfits":1,"skinRestore":1,"petInsights":1,"version":package["version"],"commit":commit,
               "source":package["repository"]["url"],"branch":BRANCH, "launcher":ENTRY, "port":13121,
               "lockSha256":sha(files["package-lock.json"]),"playwrightCore":dep["version"],
               "node":package["engines"]["node"],"classDrafts":1,"academyPackage":1,
@@ -102,6 +102,9 @@ def gather(commit, dependency):
     if b"classWishes:1" in files["scripts/studio.cjs"]:
         check(b"outfitwishes" in files["scripts/lib/class-outfit.cjs"] and b"outfitpick" in files["assets/skins.js"],"Missing Class wishes bridge")
         manifest["classWishes"]=1
+    if b"agentDesk:1" in files["scripts/studio.cjs"]:
+        check("scripts/lib/agent-desk.cjs" in files and b"pet_agent_work" in files["integrations/deepseek-harness/plugin.mjs"], "Missing local Agent handoff")
+        manifest["agentDesk"]=1
     if b"academyProgress:1" in files["scripts/studio.cjs"]:
         check(b"hsprojects" in files["scripts/lib/academy-outfit.cjs"] and b"academy-progress" in files["assets/drafts.js"] and b"hsprojects" in files["assets/skins.js"], "Missing Academy submissions view")
         manifest["academyProgress"]=1
