@@ -1,5 +1,7 @@
 # huansip · 幻兽制作台
 
+**[下载 0.9.0-rc.1 Windows 单任务协作候选包](releases/s5/README.md)** · [公开操作规范](https://raw.githubusercontent.com/chatgptos/huansip/c770ebf11940f21b6a8e280f8b9debe211a4e811/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/c770ebf11940f21b6a8e280f8b9debe211a4e811/references/agent-v1.json)。本地客户端配对试用，平台账号按原权限处理。
+
 **S5 · 单项协作试用**　在「AI接入」分别配对图片或视频助手，原作「AI任务」可按项授权。支持收回、暂停和本机审核。[操作与授权](references/agent-desk.md) · [机器契约](references/agent-v1.json)。仅在本人信任的制作电脑使用。
 
 **[下载双平台 Windows 候选版 0.8.0-rc.1](releases/s4/README.md)** · [交接与试用](HANDOFF.md)。请解压到新的短目录，保留本机素材。两站的创作者入口需各自开通。
