@@ -159,3 +159,40 @@ test('Foreign receipts, same-name uploads and bad asset evidence fail closed',as
  await assert.rejects(()=>verify({id:old.id,manifest:{m:{pet:{name:old.name}},assets:[{slot:'egg',sha256:'x'}]},
   call:async r=>r==='owner/list'?list:old}),/摘要不符/);
 });
+
+test('author progress needs an active Academy capability and cannot become a publishing session',async t=>{
+ const {AcademyOutfits}=require('../scripts/lib/academy-outfit.cjs');
+ const service=new AcademyOutfits(null);
+ const key=randomBytes(32).toString('hex'),project=randomUUID();
+ let open=false;
+ const requests=[];
+ t.mock.method(global,'fetch',async (url,options)=>{
+  const path=new URL(url).pathname;
+  requests.push(path);
+  assert.equal(new URL(url).origin,official);
+  const ok=data=>Response.json({code:0,data});
+  if(path.endsWith('/capabilities'))return ok({maxFileBytes:1024,uploadQueue:'mysql',scopedAgentGrant:true,academyOutfits:1,academyCreators:open?1:0});
+  if(path==='/api/health')return ok({registrationLegal:{termsPath:'/terms.html',privacyPath:'/privacy.html',privacyVersion:1,termsVersion:1}});
+  if(path==='/api/auth/login')return ok({token:key});
+  assert.equal(options.headers.Authorization,'Bearer '+key);
+  if(path==='/api/auth/logout')return ok({});
+  assert.equal(path,'/api/pet-production/creator/projects');
+  assert.equal(options.method,'POST');
+  return ok({items:[{id:project,revision:3,name:'test',owner:key,assets:{private:key},images:5,videos:0,state:'rejected',reason:'补充说明',outfits:[]}]});
+ });
+ await assert.rejects(service.dispatch('hsreadpolicy',{}),/尚未|暂未/);
+ assert.deepEqual(requests,['/api/pet-production/capabilities']);
+ open=true;
+ const policy=await service.dispatch('hsreadpolicy',{});
+ const result=await service.dispatch('hsreadlogin',{username:'creator',password:randomUUID(),policy:policy.seal,accepted:true});
+ assert.equal(result.items[0].id,project);assert.equal(result.items[0].reason,'补充说明');
+ assert(!JSON.stringify(result).includes(key));
+ const {session}=result;
+ const count=requests.length;
+ for(const action of ['hsdraft','hssubmit','hslist','hsprogress'])
+  await assert.rejects(service.dispatch(action,{session}),/仅可查看/);
+ assert.equal(requests.length,count);
+ await service.dispatch('hsclose',{session});
+ await assert.rejects(service.dispatch('hsprojects',{session}),/查询已断开/);
+ assert.equal(service.sessions.size,0);
+});

@@ -27,16 +27,29 @@ function snapshot(wardrobe,b){
   return {rows,hashes,originalHashes,key:v.type,name:v.name,pet:p.name,
     seal:digest([p.id,v.id,v.type,r.revision,v.name,originalHashes,hashes])};
 }
-async function policy(){
+async function policy(readOnly=false){
   check(process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0','请启用 HTTPS 证书验证');
   const caps=await probe(official);
-  check(caps.academyOutfits===1,'学院尚未开放单套投稿。作品已保留在本机，无需重发整只幻兽。');
+  if(readOnly)check(caps.academyCreators===1,'学院暂未开放本人投稿查询。你的本机作品仍可正常制作和预览。');
+  else check(caps.academyOutfits===1,'学院尚未开放单套投稿。作品已保留在本机，无需重发整只幻兽。');
   const legal=(await request('/api/health')).registrationLegal;
   check(legal?.termsPath==='/terms.html'&&legal.privacyPath==='/privacy.html'&&legal.privacyVersion&&legal.termsVersion,
     '学院登录协议暂不可用');
-  const agreement=await terms(official);
+  const agreement=readOnly?null:await terms(official);
   const consent={termsVersion:legal.termsVersion,privacyVersion:legal.privacyVersion};
-  return {origin:official,consent,agreement,seal:digest([consent,agreement.sha256])};
+  return {origin:official,consent,agreement,seal:digest([consent,readOnly?'projects':agreement.sha256])};
+}
+// Read only the authenticated creator's summaries. Never infer ownership from a name or local publish flag.
+function projectSummary(p,child=false){
+  const valid=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
+  check(uid(p?.id)&&typeof p.name==='string'&&valid(p.images,5)&&valid(p.videos,4),'学院投稿摘要不完整，请刷新');
+  const state=['draft','uploading','ready','pending','rejected','approved','published'].includes(p.state)?p.state:'unknown';
+  const row={id:p.id,name:p.name.slice(0,128),revision:Number.isSafeInteger(p.revision)?p.revision:null,
+    state,images:p.images,videos:p.videos,reason:state==='rejected'?String(p.reason||'').slice(0,512):''};
+  if(child)return {...row,number:[2,3].includes(p.number)?p.number:null};
+  check(Array.isArray(p.outfits)&&p.outfits.length<=2,'学院装扮摘要不完整，请刷新');
+  const petId=state==='published'&&typeof p.petId==='string'?p.petId.slice(0,128):null;
+  return {...row,petId,outfits:p.outfits.map(o=>projectSummary(o,true))};
 }
 function item(s,p){
   const l=s.local,t=p.outfit;
@@ -81,15 +94,23 @@ class AcademyOutfits {
     check(b.accepted===true&&typeof b.username==='string'&&b.username.trim()&&typeof b.password==='string'&&b.password,
       '请填写本人学院主账号并确认协议');
     check(this.sessions.size<4,'请先关闭其他学院投稿窗口');
-    const info=await policy();
+    const info=await policy(l===null);
     check(info.seal===b.policy,'协议已变更，请重新阅读');
     const username=b.username.trim();
     const auth=await request('/api/auth/login',null,{username,password:b.password,consentProtocol:1,legalConsent:{accepted:true,...info.consent}});
     check(hex(auth?.token),'请使用学院主账号登录');
     const s={id:crypto.randomUUID(),token:auth.token,username,local:l,policy:info};
     this.sessions.set(s.id,s);this.touch(s);
-    try{return {session:s.id,username,items:await this.list(s)};}
+    try{return {session:s.id,username,items:l===null?await this.projects(s):await this.list(s)};}
     catch(e){await this.close(s).catch(()=>{});throw e;}
+  }
+  async projects(s){
+    check(s?.token&&s.local===null,'本次查询已断开，请重新连接学院账号');
+    const result=await request(route+'creator/projects',s.token,{});
+    check(Array.isArray(result?.items)&&result.items.length<=20,'学院未返回可核对的投稿清单');
+    check(s.token,'本次查询已断开，请重新连接学院账号');
+    this.touch(s);
+    return result.items.map(p=>projectSummary(p));
   }
   async list(s){
     const l=s.local;
@@ -190,6 +211,10 @@ class AcademyOutfits {
       if(s)await this.close(s);
       return {closed:true};
     }
+    if(action==='hsreadpolicy')return policy(true);
+    if(action==='hsreadlogin')return this.login(b,null);
+    if(action==='hsprojects')return {items:await this.projects(s)};
+    check(s?.local!==null,'查询连接仅可查看本人投稿，请在皮肤中心单独确认投稿');
     if(action==='hsprogress'&&s)return s.progress||{count:0,phase:'checking'};
     const l=snapshot(this.wardrobe,b);
     if(action==='hspolicy')return policy();

@@ -141,7 +141,7 @@
     render();
     scrollTo(0,0);
   };
-  const drafts = window.classDraftPanel({ api, el, message, projects: () => state.projects, openProject, openSkins });
+  const drafts = window.classDraftPanel({ api, el, message, projects: () => state.projects, openProject, openSkins, academyProgress:skins.academyProgress });
   const insights = window.petInsightsPanel({ api, el, badge, art, src, projects: () => state.projects, openProject });
   function render() {
     const p = project();

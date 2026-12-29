@@ -102,6 +102,9 @@ def gather(commit, dependency):
     if b"classWishes:1" in files["scripts/studio.cjs"]:
         check(b"outfitwishes" in files["scripts/lib/class-outfit.cjs"] and b"outfitpick" in files["assets/skins.js"],"Missing Class wishes bridge")
         manifest["classWishes"]=1
+    if b"academyProgress:1" in files["scripts/studio.cjs"]:
+        check(b"hsprojects" in files["scripts/lib/academy-outfit.cjs"] and b"academy-progress" in files["assets/drafts.js"] and b"hsprojects" in files["assets/skins.js"], "Missing Academy submissions view")
+        manifest["academyProgress"]=1
     if b"academyCheck:1" in files["scripts/studio.cjs"]:
         check("scripts/lib/academy-check.cjs" in files, "Missing local Academy preflight")
         manifest["academyCheck"]=1

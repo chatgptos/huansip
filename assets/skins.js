@@ -712,27 +712,35 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     if(items.length===6)grid.classList.add("six");
     return grid;
   }
-  function academyOutfit(v,r){
-    const args={id:v.id,revision:r.revision},stamp=serial;
-    const dialog=el("dialog",null,{class:"ward-dialog wardrobe-post hs-ward-post","aria-label":"学院装扮投稿"});
+  function academyOutfit(v,r,readOnly=false){
+    const args=readOnly?{}:{id:v.id,revision:r.revision},stamp=serial;
+    const title=readOnly?"我的学院投稿":"学院装扮投稿";
+    const dialog=el("dialog",null,{class:"ward-dialog wardrobe-post hs-ward-post","aria-label":title});
     const head=node("header",""), close=button("关闭",()=>dialog.close());
     const panel=node("div","ward-post-fields"), status=node("p","ward-status"), actions=node("footer","");
-    const grid=node("div","ward-post-grid"), label=data.spec.types.find(t=>t.id===v.type).name;
-    const live=()=>dialog.open&&stamp===serial;
+    const live=()=>dialog.open&&(readOnly||stamp===serial);
     let busy=false,info,username,session;
-    const send=(action,extra={})=>call(action,{...args,session,...extra});
-    head.append(node("h2","","学院装扮投稿"),close);
+    const send=(action,extra={})=>readOnly?api("/api/skins/v1/"+action,{session,...extra}):call(action,{...args,session,...extra});
+    head.append(node("h2","",title),close);
     status.setAttribute("role","status");
-    for(const slot of data.spec.slots){
-      const pic=node("figure","");
-      pic.append(image(skinUrl(r.assets[slot.key]),slot.label),node("figcaption","",slot.label));
-      grid.append(pic);
-    }
-    dialog.append(head,node("strong","",v.pet+"  ·  "+v.name+"  /  "+label+"  ·  本机 v"+r.revision),grid,panel,status,actions);
-    root.append(dialog);dialog.showModal();
+    dialog.append(head);
+    if(!readOnly){
+      const grid=node("div","ward-post-grid"), label=data.spec.types.find(t=>t.id===v.type).name;
+      for(const slot of data.spec.slots){
+        const pic=node("figure","");
+        pic.append(image(skinUrl(r.assets[slot.key]),slot.label),node("figcaption","",slot.label));
+        grid.append(pic);
+      }
+      dialog.append(node("strong","",v.pet+"  ·  "+v.name+"  /  "+label+"  ·  本机 v"+r.revision),grid);
+    }else dialog.classList.add("ward-projects");
+    dialog.append(panel,status,actions);
+    (readOnly?document.querySelector("#academy-area"):root).append(dialog);
+    dialog.showModal();
     const disconnect=()=>{if(session)send("hsclose").catch(()=>{});session=null;};
-    dialog.oncancel=e=>{if(busy)e.preventDefault();};
-    dialog.onclose=()=>{disconnect();dialog.remove();};
+    const leave=()=>dialog.close();
+    if(readOnly)window.addEventListener("hashchange",leave);
+    dialog.oncancel=e=>{if(busy&&!readOnly)e.preventDefault();};
+    dialog.onclose=()=>{window.removeEventListener("hashchange",leave);disconnect();dialog.remove();};
     function note(message,bad=false){
       status.textContent=message;status.classList.toggle("ward-error",bad);
     }
@@ -764,12 +772,12 @@ window.skinPanel=function({api,el,src,projects,openProject}){
         legal.append(el("a",title,{href:info.origin+href,target:"_blank",rel:"noopener noreferrer"}));
       panel.append(legal);
       const agree=consent(panel,"我已阅读并同意学院用户协议和隐私政策。");
-      note("只匹配本人已审核通过且原图一致的作品，不会新建宠物。");
+      note(readOnly?"只查询本人投稿和装扮进度，不会上传、送审或修改作品。":"只匹配本人已审核通过且原图一致的作品，不会新建宠物。");
       actions.replaceChildren(command("连接学院账号",async()=>{
         if(!user.value.trim()||!credential.value||!agree.checked)return note("请填写主账号和密码，并勾选协议。",true);
         note("正在核对本人原作…");
         const password = credential.value;
-        const req=send("hslogin",{username:user.value.trim(),password,accepted:true,policy:info.seal});
+        const req=send(readOnly?"hsreadlogin":"hslogin",{username:user.value.trim(),password,accepted:true,policy:info.seal});
         credential.value="";
         const result=await req;
         session=result.session;username=result.username;
@@ -777,11 +785,41 @@ window.skinPanel=function({api,el,src,projects,openProject}){
         show(result.items);
       },"primary"));
     }
+    function showProjects(items){
+      actions.replaceChildren(command("刷新状态",async()=>{
+        note("正在读取学院最新记录…");
+        try{show((await send("hsprojects")).items);}
+        catch(e){if(live()){panel.replaceChildren();actions.replaceChildren(command("重新连接",prepare));disconnect();}throw e;}
+      }));
+      if(!items.length)return note("此账号暂无投稿记录。本机制作或导出的作品需另行投稿。");
+      const labels={draft:"私人草稿",uploading:"上传中",ready:"素材已齐，待送审",pending:"待审核",
+        approved:"审核通过，尚未确认上架",rejected:"已退回",published:"已上架",unknown:"状态待核对"};
+      const card=(p,child=false)=>{
+        const row=node(child?"section":"article",child?"ward-project-child":"ward-project");
+        const title=node("div","ward-project-title");
+        title.append(node("strong","",(child?"装扮 · ":"")+p.name),node("span","ward-project-state "+p.state,labels[p.state]||labels.unknown));
+        const counts="形态图 "+p.images+"/5"+(child?"":"　动作视频 "+p.videos+"/4");
+        row.append(title,node("p","ward-project-media",counts));
+        if(p.reason)row.append(node("p","ward-error","退回原因　"+p.reason));
+        const details=node("details","");
+        details.append(node("summary","","作品编号"+(p.revision?" · 版本 "+p.revision:"")),node("code","",p.id));
+        if(p.petId)details.append(node("p","","学院宠物编号　"+p.petId));
+        row.append(details);
+        return row;
+      };
+      for(const p of items){
+        const original=card(p);
+        for(const outfit of p.outfits)original.append(card(outfit,true));
+        panel.append(original);
+      }
+      note("最近 "+items.length+" 个学院原作及当前装扮，最多显示 20 个原作。");
+    }
     function show(items,picked){
       if(!live())return;
       const account=node("div","ward-post-user");
       account.append(node("strong","",username+"  ·  学院主账号"),command("切换账号",login));
       panel.replaceChildren(account);
+      if(readOnly)return showProjects(items);
       actions.replaceChildren(command("刷新状态",async()=>show((await send("hslist")).items,picked)));
       if(!items.length)return note("没有匹配的本人原作。请核对账号和五张定稿图，历史公开宠物需先确认归属。",true);
       if(items.length>1){
@@ -837,9 +875,9 @@ window.skinPanel=function({api,el,src,projects,openProject}){
       }else note(({pending:"已交学院审核。可随时回来刷新结果。",approved:"已完成装扮审核，暂未开放线上穿戴。",rejected:"请根据退回说明另存新版，原稿继续保留。"})[p.state]||"请先核对原版本。");
     }
     async function prepare(){
-      note("正在检查学院是否开放单套装扮投稿…");
+      note(readOnly?"正在检查学院是否开放投稿查询…":"正在检查学院是否开放单套装扮投稿…");
       actions.replaceChildren(command("重新连接",prepare));
-      try{info=await send("hspolicy");if(live())login();}
+      try{info=await send(readOnly?"hsreadpolicy":"hspolicy");if(live())login();}
       catch(e){note(e.message==="fetch failed"?"学院暂时无法连接。请检查网络后刷新状态，原作与进度已保留。":e.message,true);}
     }
     prepare();
@@ -1291,5 +1329,5 @@ window.skinPanel=function({api,el,src,projects,openProject}){
     bulk.onchange=()=>{assign([...bulk.files]);bulk.value="";};
     draw();m.dialog.showModal();
   }
-  return {show,hide,select};
+  return {show,hide,select,academyProgress:()=>academyOutfit(null,null,true)};
 };

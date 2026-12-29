@@ -305,3 +305,17 @@ main:has(#skin-panel:not([hidden])) #notice:empty{display:none}
 .ward-wishes footer{flex-wrap:wrap;align-items:center}
 .ward-wish-blank{padding:18px;text-align:center}
 @media(max-width:550px){.ward-wish-binding div{flex-basis:100%}.ward-wish-entry{padding:12px}.ward-wish-option{gap:6px}.ward-wish-option button{font-size:13px;padding:8px 10px}}
+
+.ward-dialog.ward-projects{width:min(630px,calc(100% - 24px));overflow-wrap:anywhere}
+.ward-projects .ward-post-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.ward-project{border:1px solid #e5dcf5;background:#faf8ff;border-radius:18px;padding:16px}
+.ward-project-child{margin-top:12px;background:white;border-radius:12px;padding:12px 14px}
+.ward-project-title{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.ward-project-state{border-radius:10px;padding:4px 9px;color:#694198;background:#efe6ff;font-size:13px;font-weight:600}
+.ward-project-state.published{color:#126049;background:#dcf7eb}
+.ward-project-state.rejected{color:#993945;background:#ffe9ec}
+.ward-project-state.approved,.ward-project-state.pending{color:#815110;background:#fff0ce}
+.ward-project-media{padding:7px 0;color:#585072;font-size:14px}
+.ward-project details{color:#675088;font-size:13px}
+.ward-project code{display:block;user-select:all;padding:5px 0;overflow-wrap:anywhere}
+@media(max-width:520px){.ward-project,.ward-project-child{padding:12px}.ward-project-title strong{flex-basis:100%}}

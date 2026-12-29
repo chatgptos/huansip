@@ -1,4 +1,4 @@
-window.classDraftPanel = function ({ api, el, message, projects, openProject, openSkins }) {
+window.classDraftPanel = function ({ api, el, message, projects, openProject, openSkins, academyProgress }) {
   const root = document.querySelector("#draft-panel");
   const $ = (selector) => root.querySelector(selector);
   const call = (action, data = {}) => api("/api/classroom/" + action, data);
@@ -8,6 +8,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
     <section id="academy-area" hidden>
       <article class="surface">
         <div class="class-line"><h2>幻兽学院 · 五个形态与四段动作</h2>
+          <button id="academy-progress" type="button" hidden>我的学院投稿</button>
           <button id="academy-create" class="primary">新建学院作品</button></div>
         <p>五个形态可先保存在本机。补齐四段动作后，可导出完整作品并用本人授权投稿。</p>
         <div class="muted">这里显示本机作品。学院投稿先保存私人草稿，送审需本人另行确认。作品号以学院回执为准。</div>
@@ -478,6 +479,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
     const panel = $("#academy-projects");
     panel.replaceChildren();
     const health = await api("/api/health");
+    $("#academy-progress").hidden = !academyProgress || health.capabilities?.academyProgress !== 1;
     for (const p of projects().filter(p => !p.target || p.target === "academy")) {
       const card = el("article", null, { class: "surface" });
       const row = el("div", null, { class: "class-line" });
@@ -519,6 +521,7 @@ window.classDraftPanel = function ({ api, el, message, projects, openProject, op
     if (!panel.childElementCount) panel.append(el("p", "当前工作区还没有学院作品。", { class: "empty" }));
   }
   $("#academy-create").onclick = () => document.querySelector("#create").click();
+  $("#academy-progress").onclick = () => academyProgress();
   $("#publish-platform").onchange = () => run(show);
   async function tasks() {
     clearTimeout(polling);
