@@ -56,7 +56,7 @@ class AgentDesk {
   constructor(workers){this.workers=workers;this.store=workers.store;}
   roster(){
     const d=this.workers.read();
-    return {version:1,batches:true,paused:!!d.agentsPaused,epoch:d.agentEpoch||0,profiles:(d.agents||[]).map(describe)};
+    return {version:1,batches:true,contributions:true,paused:!!d.agentsPaused,epoch:d.agentEpoch||0,profiles:(d.agents||[]).map(describe)};
   }
   pair(file,name,kind){
     assert(typeof name==="string" && /^[\p{L}\p{N} _.-]{1,32}$/u.test(name)&&name.trim()===name&&name,

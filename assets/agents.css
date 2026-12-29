@@ -76,3 +76,30 @@
 .agent-dialog .agent-batch-footer{flex:none;background:white;padding:12px 0 0;margin:0;align-items:center;border-top:1px solid #eee7f8;justify-content:space-between;font-size:13px}
 .agent-batch-footer select{font-size:13px;padding:8px;width:auto;max-width:40%;margin:0 0 0 auto}
 @media(max-width:440px){.agent-dialog .agent-batch-footer{gap:6px;font-size:12px}.agent-batch-group{padding:10px}.agent-batch-line{gap:8px;padding:12px}.agent-batch-footer select{padding:8px 4px}.agent-slot-grid label{padding:11px 6px;font-size:12px}}
+
+.agent-contributions[open]{display:flex;flex-direction:column;overflow:hidden;max-width:630px}
+.agent-contributions header{margin-bottom:12px}
+.agent-contribution-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 3px}
+.agent-scope{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(140px,38%);gap:10px;font-size:15px}
+.agent-scope select{min-width:0;max-width:100%;font-size:13px;margin:0}
+.agent-scope .agent-subtitle{margin:0;grid-column:1/-1}
+.agent-filters{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:14px 0}
+.agent-filters button{min-width:0;font-size:12px;display:grid;gap:3px;padding:10px 3px;background:#faf9ff;color:#695682}
+.agent-filters button strong{font-size:19px;font-variant-numeric:tabular-nums}
+.agent-filters button[aria-pressed=true]{background:#674798;color:white;border-color:#674798}
+.agent-contribution-list{display:grid;gap:9px}
+.agent-work,.agent-draft-text{background:#fff;border:1px solid #e9e2f1;border-radius:15px;padding:12px;overflow-wrap:anywhere;color:#66567c}
+.agent-work-row{display:flex;gap:11px;align-items:center}
+.agent-work-row button,.agent-draft-text button,.agent-rework{flex:none;font-size:13px;padding:8px 13px}
+.agent-work-text{flex:1;min-width:0;display:grid;gap:4px;font-size:14px;color:#57406e}
+.agent-work-text span,.agent-work-text small,.agent-work details,.agent-draft-text small{font-size:12px;color:#76648b}
+.agent-work-text small{color:#28725d}
+.agent-work-text .credit-rejected{color:#9e394c}
+.agent-work-text .credit-pending{color:#8b570a}
+.agent-work details{margin-top:9px;padding-top:8px;border-top:1px solid #f2edf8}
+.agent-work summary,.agent-draft-text summary{cursor:pointer}
+.agent-rework{margin-top:8px;background:#fff2e9;color:#955026;border-color:#ffdfc7}
+.agent-draft-text{background:#f4fbf7;color:#215c4e;margin:12px 0;font-size:14px}
+.agent-draft-text p{line-height:1.65;white-space:pre-wrap}
+.agent-draft-text button{display:block;margin-top:10px}
+@media(max-width:520px){.agent-scope{grid-template-columns:1fr}.agent-filters{gap:4px}.agent-filters button{font-size:11px}.agent-contribution-body{padding:0}.agent-work{padding:10px}.agent-work-row{gap:8px}.agent-work-row button{padding:9px}.agent-work-text b{font-size:13px}.agent-work-text span{font-size:11px}}

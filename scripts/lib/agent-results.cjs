@@ -36,6 +36,58 @@ function classDigest(store,p){
   check(approved.length===20,"本机入库版本缺少 Class 素材");
   return {slots,digest:sha(JSON.stringify(rows))};
 }
+// Project-scoped, owner-only view. Derive history from existing records so a
+// retry, a review reversal or another local release never awards extra credit.
+function contributions(p){
+  const assets=new Map(p.assets.map(a=>[a.id,a])), history=new Map(), rows=[];
+  const used=new Set(), receipts=new Set(), authors=new Map(), occupied=new Set();
+  for(const edition of [...(p.publications||[]),p.published]){
+    if(!Number.isSafeInteger(edition?.version)||!Array.isArray(edition.assetIds))continue;
+    for(const id of edition.assetIds){
+      const versions=history.get(id)||new Set();
+      versions.add(edition.version);history.set(id,versions);
+    }
+  }
+  const version=p.status==="published"&&Number.isSafeInteger(p.published?.version)?p.published.version:null;
+  let unmatched=0;
+  for(const j of p.jobs){
+    const a=j.agent;
+    if(a?.state!=="delivered")continue;
+    const f=assets.get(a.assetId);
+    if(!a.workerId||!a.id||!f||f.agent?.grant!==a.id||f.agent.workerId!==a.workerId||
+       f.slot!==j.slot||f.kind!==j.kind||used.has(f.id)||receipts.has(a.id)){
+      unmatched++;continue;
+    }
+    used.add(f.id);receipts.add(a.id);
+    const adopted=!!version&&current(p,j)&&!occupied.has(j.slot);
+    if(adopted)occupied.add(j.slot);
+    const review=f.review?.state;
+    const latest=p.assets.findLast(v=>v.kind===j.kind&&v.slot===j.slot);
+    const job=j.supersededBy?p.jobs.find(v=>v.id===j.supersededBy):null;
+    const skill=f.kind==="video"?(j.slot==="evolution"?"进化":"互动"):
+      p.target==="classroom"?(j.slot.startsWith("base-")?"基础成长":"主题套装"):"成长形态";
+    const row={workerId:a.workerId,jobId:j.id,assetId:f.id,kind:j.kind,slot:j.slot,label:j.label,
+      skill,review,adopted,versions:[...(history.get(f.id)||[])],attempt:j.iteration||1,
+      deliveredAt:a.deliveredAt,reviewedAt:f.review?.at||null,
+      canRetry:review==="rejected"&&latest?.id===f.id&&j.assetId===f.id&&j.status==="completed"&&!j.supersededBy,
+      rework:job?.id||null};
+    const author=authors.get(a.workerId)||{id:a.workerId,name:a.name,skills:[],delivered:0,approved:0,adopted:0};
+    if(!author.skills.includes(skill))author.skills.push(skill);
+    author.delivered++;
+    if(review==="approved")author.approved++;
+    if(adopted)author.adopted++;
+    authors.set(a.workerId,author);
+    rows.push(row);
+  }
+  const selected=rows.filter(r=>r.adopted);
+  const images=selected.filter(r=>r.kind==="image").length,videos=selected.length-images;
+  const parts=[images&&images+" 张图片",videos&&videos+" 段视频"].filter(Boolean);
+  const draft=selected.length&&!unmatched?
+    "《"+p.name+"》制作动态 · AI 协作\n第 "+version+" 版已在本机入库。"+
+    "本版采用了 "+parts.join("和 ")+"，均已由作者在本机审核。":null;
+  return {rule:"local-delivery-v1",revision:p.revision,version,unmatched,draft,authors:[...authors.values()],
+    rows:rows.sort((a,b)=>String(b.deliveredAt).localeCompare(String(a.deliveredAt)))};
+}
 class AgentResults{
   constructor(agents,drafts,academy){
     this.agents=agents;this.store=agents.store;this.drafts=drafts;this.academy=academy;
@@ -43,9 +95,13 @@ class AgentResults{
   }
   async dispatch(action,b){
     if(action==="unshare"||action==="share")return this.share(action,b);
-    check(action==="prepare"||action==="result","未知操作",400);
+    check(["prepare","result","contributions"].includes(action),"未知操作",400);
     check(typeof b.projectId==="string","请选择本机作品",400);
     const p=this.store.read(b.projectId);
+    if(action==="contributions"){
+      check(Number.isSafeInteger(b.revision)&&p.revision===b.revision,"协作记录已更新，请刷新后查看");
+      return contributions(p);
+    }
     edition(p,b);
     const platform=p.target||"academy",classroom=platform==="classroom";
     if(action==="prepare"){

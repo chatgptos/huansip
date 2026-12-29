@@ -1,5 +1,7 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+**S5 · P3-07**　POST /api/agents/v1/contributions 仅同源本人查看，参数 projectId 和 revision。local-delivery-v1 按任务授权、交付人、槽和素材号关联，一项只算一次。版本号引用展示历史，当前采用沿用原版本授权核对。回读不触发素材扫描、计分或外站请求。动态草稿只含名称、本机版本和采用数，复制前复查版本。受限助手不能读取贡献明细。
+
 **S5 · P3-02/05 批次**　同源本人 POST /api/agents/v1/assign-batch，projectId、revision、confirm=true、minutes 和 tasks 数组（2–20 个不同任务，各有 jobId、workerId）。复用原项目锁和单次原子保存。每项单独校验能力、依赖与在途占用，失败不留部分授权。POST /api/agents/v1/revoke-batch 绑定 projectId、batch 和 confirm=true，只释放未交还项。agent-next 或 pet_agent_next 只接受指定项目和批号，按绑定身份在原写锁内优先接续，再按项目顺序领下一项。原 grant 和 agent-upload 交付。无付款和投稿权限。
 
 **S5 · P3-05 学院本人操作**　本机同源 UI 走 POST `/api/academy/v1/{progress,prepare,save,review}`，沿用会话防伪校验。progress 只读本机断点。prepare 核对 projectId、publication、revision 和 digest，绑定本版及协议，签发十分钟单次确认。save 验密、核对同名、目录和原号，复用 owner、DPAPI 和原上传器。review 仅接受已回读原号 workId 并再次校验原稿修订与摘要。两次操作分别要求 accepted 和 confirmed。响应仅提供结果与进度，不返回登录会话或投稿授权。错误码 ACADEMY_ 加 HTTP 状态，附 request_id。Agent 和普通 CLI 不能代按此入口。原 owner 命令保留。

@@ -323,6 +323,109 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
     }
     root.append(box);
   }
+  async function contributions(p){
+    const read=q=>owner("contributions",{projectId:q.id,revision:q.revision});
+    let data=await read(p), subject=p;
+    if(project()!==p||!inQueue())return;
+    const d=modal("协作贡献");
+    d.classList.add("agent-contributions");
+    const content=el("div",null,{class:"agent-contribution-body"});
+    d.append(content);
+    let member="",status="all",limit=8;
+    function draw(){
+      const keep=content.scrollTop;
+      const authors=new Map(data.authors.map(a=>[a.id,a]));
+      if(!authors.has(member))member="";
+      const items=data.rows.filter(r=>!member||r.workerId===member);
+      const byStatus=(r,k)=>k==="all"||(k==="adopted"?r.adopted:r.review===k);
+      const count=k=>items.filter(r=>byStatus(r,k)).length;
+      const scope=el("select",null,{"aria-label":"按助手查看"});
+      scope.append(el("option","全部助手 · "+authors.size+" 位",{value:""}));
+      for(const w of authors.values())scope.append(el("option",w.name+" · "+w.id.slice(0,8),{value:w.id}));
+      scope.value=member;
+      scope.onchange=()=>{member=scope.value;status="all";limit=8;content.scrollTop=0;draw();};
+      const info=el("div",null,{class:"agent-scope"});
+      const ver=data.version?"本机 R"+data.version:"本机尚未入库";
+      info.append(batchHeader(subject,ver),scope);
+      const w=authors.get(member);
+      if(w)info.append(el("p","参与制作　"+w.skills.join(" · ")+"　｜　已交回 "+w.delivered+" 份",{class:"agent-subtitle"}));
+      const filters=el("div",null,{class:"agent-filters","aria-label":"按交付结果筛选"});
+      for(const [k,label] of [["all","交回"],["pending","待审"],["approved","通过"],["rejected","退回"],["adopted","本版采用"]]){
+        const pick=button("",()=>{status=k;limit=8;content.scrollTop=0;draw();});
+        pick.append(el("strong",count(k)),el("span",label));
+        pick.setAttribute("aria-label",label+" "+count(k));
+        pick.setAttribute("aria-pressed",String(k===status));
+        filters.append(pick);
+      }
+      const list=el("div",null,{class:"agent-contribution-list"});
+      content.replaceChildren(info,filters,list);
+      const rows=items.filter(r=>byStatus(r,status));
+      if(!rows.length)list.append(el("p","当前筛选下还没有交付记录。",{class:"agent-subtitle"}));
+      for(const r of rows.slice(0,limit)){
+        const a=subject.assets.find(v=>v.id===r.assetId);
+        const worker=authors.get(r.workerId);
+        const box=el("div",null,{class:"agent-work"});
+        const thumb=el("div",null,{class:"agent-frame"});
+        const poster=a.kind==="image"?a:subject.assets.findLast(v=>v.slot==="adult"&&v.review?.state==="approved");
+        if(poster)thumb.append(el("img",null,{src:src(subject,poster),alt:"",loading:"lazy"}));
+        if(a.kind==="video")thumb.append(el("span","▶",{class:"agent-play","aria-hidden":"true"}));
+        const detail=el("div",null,{class:"agent-work-text"});
+        const version=r.adopted?"R"+data.version+" 已采用":({approved:"本机通过",rejected:"已退回",pending:"待审核"})[r.review];
+        detail.append(el("b",r.label.includes(r.skill)?r.label:r.label+" · "+r.skill),
+          el("span",worker.name+" · "+worker.id.slice(0,8)+" · 第 "+r.attempt+" 次"),
+          el("small",version+(r.rework?" · 已建返工":""),{class:"credit-"+r.review}));
+        const view=button(r.review==="pending"?"审核":"查看",()=>{
+          const viewer=document.querySelector("#asset-dialog");
+          const returnToList=async()=>{
+            if(!d.open||!inQueue()||project()?.id!==p.id)return;
+            try{
+              const next=project(),updated=await read(next);
+              if(!d.open)return;
+              subject=next;data=updated;draw();
+              const focus=Array.from(content.querySelectorAll(".agent-work")).find(n=>n.dataset.material===r.assetId);
+              (focus?.querySelector("button")||content.querySelector('[aria-pressed="true"]'))?.focus({preventScroll:true});
+            }catch(e){if(d.open){d.close();message(e.message,true);}}
+          };
+          viewAsset(subject,a);
+          viewer.addEventListener("close",returnToList,{once:true});
+        });
+        box.dataset.material=r.assetId;
+        const top=el("div",null,{class:"agent-work-row"});
+        top.append(thumb,detail,view);box.append(top);
+        const history=el("details"),toggle=el("summary","交付与采用记录");
+        const moment=t=>new Date(t).toLocaleString();
+        history.append(toggle,el("p","交回于 "+moment(r.deliveredAt)+" · 文件摘要 "+a.sha256.slice(0,12)));
+        if(r.reviewedAt)history.append(el("p","最近审核 "+moment(r.reviewedAt)+" · "+a.review.note));
+        if(r.versions.length)history.append(el("p","曾入库　"+r.versions.map(n=>"R"+n).join("、")));
+        box.append(history);
+        if(r.canRetry)box.append(button("安排返工",async()=>{
+          const update=await api("/api/projects/"+p.id+"/retry",{jobId:r.jobId,revision:subject.revision});
+          const added=update.jobs.find(j=>j.previousJobId===r.jobId);
+          d.close();await load();
+          const j=project()?.id===p.id&&project().jobs.find(v=>v.id===added?.id);
+          if(j?.ready&&!desk().paused)return assign(project(),j);
+          message("已在原队列创建返工任务，请核对参考图与协作开关。");
+        },"agent-rework"));
+        list.append(box);
+      }
+      if(rows.length>limit)list.append(button("查看更多 · 还剩 "+(rows.length-limit)+" 份",()=>{limit+=8;draw();}));
+      if(data.unmatched)content.append(el("p",data.unmatched+" 条交付未匹配到原文件记录，暂不计入。",{class:"agent-subtitle"}));
+      if(data.draft&&!member&&status==="all"){
+        const preview=el("details",null,{class:"agent-draft-text"});
+        preview.append(el("summary","预览制作动态"),el("p",data.draft),
+          el("small","仅复制文字。请核对作品名和权属后自行决定是否分享。"),
+          button("复制动态草稿",async()=>{
+            const fresh=await read(subject);
+            if(!fresh.draft||fresh.draft!==data.draft)throw Error("作品已变化，请重新核对。");
+            await copy(fresh.draft);
+          }));
+        content.append(preview);
+      }
+      content.append(el("p","每份交付只计一次。本版采用只统计当前入库版本仍通过审核的素材。这里不发放平台积分。",{class:"agent-subtitle"}));
+      content.scrollTop=keep;
+    }
+    draw();
+  }
   function summary(panel,p){
     if(!desk())return;
     const section=el("section",null,{class:"agent-strip","aria-label":"单项协作"});
@@ -337,6 +440,8 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
       body.append(el("p","有 "+(pendingRows.length-running.length)+" 项已停止或过期，可收回重新分配。"));
     if(desk().batches&&!desk().paused&&available(p).length>=2)
       tools.append(button("批量分工",()=>assignBatch(p),"agent-main"));
+    if(desk().contributions&&received.length)
+      tools.append(button("协作贡献",()=>contributions(p)));
     tools.append(button("接入说明",()=>document.querySelector("#ai-help").click()));
     if(workers.length){
       const paused=desk().paused;
