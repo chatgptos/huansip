@@ -12,6 +12,17 @@ const permit={id:sha(token),expiresAt:Date.now()+600000,scopes:["draft","upload"
 const legal={id:"pet-production-submission",version:"本机隔离验证",paragraphs:["请核对创作授权及全部素材。本地测试不会向公网发送作品。"]};
 const raws=new Map();
 let hs,granted=false,interrupted=false;
+const localFetch=global.fetch;
+let site;
+if(process.env.HS_TEST_FIXTURE==="isolated") process.on("message",m=>{
+  if(m.askFixture){
+    assert.equal(hs.state,"approved");
+    process.send({fixture:{id,revision:hs.revision,assets:hs.assets}});
+  }else if(m.loopback){
+    assert(!site && /^http:\/\/127\.0\.0\.1:\d+$/.test(m.loopback));
+    site=m;process.send({linked:true});
+  }
+});
 global.fetch=async (url,opts)=>{
   const u=new URL(url);
   assert.equal(u.origin,"https://ai.guogunag.com");
@@ -56,6 +67,9 @@ global.fetch=async (url,opts)=>{
     throw Error("Unplanned agent action");
   }
   assert.equal(opts.headers.Authorization,"Bearer "+owner);
+  if(site && ["creator/projects","creator/activity-submit","creator/activity-withdraw","owner/detail"].includes(r)){
+    return localFetch(site.loopback+u.pathname,{...opts,redirect:"error",headers:{...opts.headers,Authorization:"Bearer "+site.key}});
+  }
   if(r==="auth/logout")return response({});
   if(r==="owner/list")return response({projects:hs?[hs]:[],grants:granted?[permit]:[]});
   if(r==="pet-library/catalog")return response({pets:[]});

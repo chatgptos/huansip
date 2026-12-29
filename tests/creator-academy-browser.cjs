@@ -9,6 +9,40 @@ const media = path.resolve(env.HS_S4_MEDIA || path.join(hs,'../../public'));
 const {start} = require(path.join(hs,'ops/academy-outfit-local.cjs'));
 const {chromium} = require(path.join(env.S3_RELEASE_DIR,'node_modules/playwright-core'));
 const petId='jade-tanuki-r1-studio';
+function pages(browser,{people,origin},errors) {
+    async function page(role,mobile,legacy) {
+      const tab=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1280,height:910},deviceScaleFactor:1});
+      tab.on('pageerror',err=>errors.push(err.message.slice(0,100)));
+      tab.setDefaultTimeout(9000);
+      await tab.addInitScript(token=>localStorage.setItem('tt-auth-token',token),people[role]);
+      await tab.route('**/*',async r=>{
+        const url=new URL(r.request().url());
+        if(url.origin!==origin){errors.push('external request');return r.abort();}
+        const file=url.pathname;
+        if(legacy && file==='/pet-library.js')return r.fulfill({path:path.join(hs,'frontend/public/compat/runtime/pet-library.js'),contentType:'application/javascript'});
+        if(/^\/(beasts(-thumb)?|brand|uploads\/videos|pet-interactions\/previews)\/[a-zA-Z0-9_/-]+\.(png|jpg|webp|mp4)$/.test(file)){
+          const src=path.join(media,file);
+          if(fs.existsSync(src))return r.fulfill({path:src});
+        }
+        return r.continue();
+      });
+      await tab.goto(origin+'/pet-library.html?standalone=1');
+      const click=name=>tab.getByRole('button',{name,exact:true}).click();
+      const panel=tab.locator('[data-pet-tab="creators"]');
+      const card=panel.locator('[data-pet="'+petId+'"]');
+      const snap=async name=>{
+        await tab.waitForFunction(()=>Array.from(document.querySelectorAll('.petlib-creators img')).every(i=>i.complete&&i.naturalWidth>0));
+        assert(await tab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow');
+        await panel.evaluate(p=>p.scrollIntoView({block:'start'}));
+        await tab.screenshot({path:path.join(evidence,name+'.png'),animations:'disabled'});
+      };
+      await tab.getByRole('tab',{name:'创作者小屋'}).click();
+      await card.waitFor({state:'visible'});
+      return {tab,click,panel,card,snap};
+    }
+    return page;
+}
+module.exports={pages};
 async function run() {
   const t=await start(Array.from({length:5},()=>randomBytes(32).toString('hex')),'测试原作',{creators:true});
   const {post,people,origin}=t;
@@ -40,36 +74,7 @@ async function run() {
     console.log('PASS role, flag, hidden ID, idempotent wish, withdrawal, owner isolation');
     browser=await chromium.launch({channel:env.CLASS_TEST_BROWSER||'msedge',headless:true});
     const errors=[];
-    async function page(role,mobile,legacy) {
-      const tab=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1280,height:910},deviceScaleFactor:1});
-      tab.on('pageerror',err=>errors.push(err.message.slice(0,100)));
-      tab.setDefaultTimeout(9000);
-      await tab.addInitScript(token=>localStorage.setItem('tt-auth-token',token),people[role]);
-      await tab.route('**/*',async r=>{
-        const url=new URL(r.request().url());
-        if(url.origin!==origin){errors.push('external request');return r.abort();}
-        const file=url.pathname;
-        if(legacy && file==='/pet-library.js')return r.fulfill({path:path.join(hs,'frontend/public/compat/runtime/pet-library.js'),contentType:'application/javascript'});
-        if(/^\/(beasts(-thumb)?|brand|uploads\/videos|pet-interactions\/previews)\/[a-zA-Z0-9_/-]+\.(png|jpg|webp|mp4)$/.test(file)){
-          const src=path.join(media,file);
-          if(fs.existsSync(src))return r.fulfill({path:src});
-        }
-        return r.continue();
-      });
-      await tab.goto(origin+'/pet-library.html?standalone=1');
-      const click=name=>tab.getByRole('button',{name,exact:true}).click();
-      const panel=tab.locator('[data-pet-tab="creators"]');
-      const card=panel.locator('[data-pet="'+petId+'"]');
-      const snap=async name=>{
-        await tab.waitForFunction(()=>Array.from(document.querySelectorAll('.petlib-creators img')).every(i=>i.complete&&i.naturalWidth>0));
-        assert(await tab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow');
-        await panel.evaluate(p=>p.scrollIntoView({block:'start'}));
-        await tab.screenshot({path:path.join(evidence,name+'.png'),animations:'disabled'});
-      };
-      await tab.getByRole('tab',{name:'创作者小屋'}).click();
-      await card.waitFor({state:'visible'});
-      return {tab,click,panel,card,snap};
-    }
+    const page=pages(browser,t,errors);
     const reader=await page('author',true,false);
     const {tab,click,panel,card,snap}=reader;
     assert.equal(await panel.getByText('处理心愿').count(),0);
@@ -131,4 +136,4 @@ async function run() {
     await t.close();
   }
 }
-run().catch(e=>{console.error(String(e.stack||e).slice(0,900));process.exitCode=1;});
+if(require.main===module)run().catch(e=>{console.error(String(e.stack||e).slice(0,900));process.exitCode=1;});

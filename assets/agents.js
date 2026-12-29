@@ -256,6 +256,66 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
   const outcomes={draft:"私人草稿",uploading:"上传中",ready:"已备齐，待送审",pending:"待审核",preview:"预约预览",
     approved:"审核通过，尚未确认上架",published:"已上架",rejected:"已退回",withdrawn:"已下架",unconfirmed:"尚未确认上架"};
   const version=p=>({projectId:p.id,revision:p.revision,publication:p.published.id});
+  const creditLabels={egg:"幻兽蛋",baby:"幼年形态",juvenile:"成长形态",adult:"成年形态",ultimate:"终极形态",
+    feeding:"喂养视频",petting:"抚摸视频",bathing:"洗澡视频",evolution:"进化视频"};
+  function academyCredit(d,p,r){
+    const a=r.activity, posted=["pending","published"].includes(a.status);
+    const copy={new:"未送审",pending:"等待学院审核",published:"审核通过",withdrawn:"已撤回",rejected:"已退回",removed:"已下架"};
+    const reasons={scope:"参与环节有误",source:"来源需核实",changed:"原作已更新或隐藏"};
+    const box=el("section",null,{class:"agent-credit","aria-label":"学院制作动态"});
+    const info=el("div"), tags=el("div",null,{class:"agent-credit-slots"});
+    info.append(el("strong","制作动态"),el("span",copy[a.status]));
+    const slots=posted||a.status==="removed"?a.slots:a.adopted;
+    for(const k of Object.keys(creditLabels))if(slots.includes(k))tags.append(el("span",creditLabels[k]));
+    box.append(info,el("p","AI 协作 · 作者声明的参与环节"),tags);
+    if(a.reason)box.append(el("p",reasons[a.reason]));
+    d.append(box);
+    if(a.status==="removed"||(!posted&&desk().paused))return;
+    const inspect=button(posted?"撤回动态":"预览并送审",()=>{
+      const back=[...d.children].slice(1);
+      const heading=d.querySelector("h2"),oldTitle=heading.textContent;
+      heading.textContent=posted?"撤回学院动态":"预览学院动态";
+      back.forEach(n=>n.remove());
+      const card=el("div",null,{class:"agent-credit"});
+      const photo=el("div"),title=el("div");
+      const cover=p.assets.find(f=>f.slot==="adult"&&p.published.assetIds.includes(f.id));
+      if(cover)photo.append(el("img",null,{alt:"",src:src(p,cover)}));
+      title.append(el("strong",p.name),el("p","AI 协作 · 作者声明"),tags.cloneNode(true));
+      photo.append(title);card.append(photo);
+      const explain=posted?"只撤回这条动态。原作、投稿和领养入口保留。":
+        "通过审核后，学院会在「创作者小屋 → 制作动态」展示作品和以上环节。不会公开助手账号、任务指令或文件。";
+      const agree=el("label",null,{class:"agent-credit-consent"}),check=el("input",null,{type:"checkbox"});
+      agree.append(check,document.createTextNode(posted?"我确认撤回这条动态":"我已核对参与环节，同意将这条动态送审"));
+      const footer=el("footer"),status=el("p","",{role:"status",class:"agent-subtitle"});
+      const goBack=button("返回核对结果",()=>{
+        heading.textContent=oldTitle;
+        d.replaceChildren(d.querySelector("header"),...back);inspect.focus();
+      });
+      let busy=false;
+      const send=button(posted?"确认撤回":"确认送审",async()=>{
+        if(busy||!check.checked)return;
+        busy=true;goBack.disabled=true;check.disabled=true;
+        status.textContent="正在等待学院回执…";
+        try{
+          const ack=await owner("activity",{...version(p),ticket:r.ticket,confirm:true,intent:posted?"withdraw":"submit"});
+          heading.textContent=copy[ack.status];
+          status.textContent=posted?"动态已撤回，原作品保持不变。":"学院已收到这条动态。审核通过后才会展示，在「我的学院投稿」可查看进度。";
+          card.append(el("p","动态编号　"+ack.id,{class:"agent-work-id"}));
+        }catch(e){
+          status.textContent=e.message;
+        }finally{
+          agree.remove();
+          footer.replaceChildren(button("完成",()=>d.close(),"primary"));
+        }
+      },"primary");
+      send.disabled=true;
+      check.onchange=()=>{send.disabled=!check.checked;};
+      footer.append(goBack,send);
+      d.append(card,el("p",explain,{class:"agent-subtitle"}),agree,status,footer);
+      d.scrollTop=0;check.focus();
+    });
+    box.append(inspect);
+  }
   function showResult(p,r){
     if(project()!==p||!inQueue())return;
     const d=modal("投稿核对结果"), rows=el("div",null,{class:"agent-recipients"});
@@ -267,6 +327,11 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
       el("strong",p.name+" · "+outcomes[r.state]),el("span",r.total+" 项素材已核对　"+new Date(r.checkedAt).toLocaleString()));
     title.append(summary);
     d.append(title,el("p","作品号　"+r.workId,{class:"agent-work-id"}));
+    if(r.platform==="academy"){
+      if(r.state==="published"&&r.activity)academyCredit(d,p,r);
+      else if(r.state==="approved"||r.state==="published")d.append(el("p",r.state==="approved"?
+        "学院确认本版上架后，才可针对本版送审制作动态。":"这版原作暂时没有可用的制作动态入口。仍可在协作贡献中预览本机文稿。",{class:"agent-subtitle"}));
+    }
     const foot=el("footer");
     foot.append(button("仅本人查看",()=>d.close()));
     if(!desk().paused){
@@ -292,6 +357,7 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
       foot.append(send);
     }else d.append(el("p","已暂停协作。恢复后请重新核对。"));
     d.append(foot);
+    return d;
   }
   function results(root,p,ready){
     const selected=ready.filter(a=>p.status==="published"&&p.published?.assetIds.includes(a.id));

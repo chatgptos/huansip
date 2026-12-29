@@ -94,6 +94,7 @@ class AgentResults{
     this.previews=new Map();this.busy=false;
   }
   async dispatch(action,b){
+    if(action==="activity")return this.activity(b);
     if(action==="unshare"||action==="share")return this.share(action,b);
     check(["prepare","result","contributions"].includes(action),"未知操作",400);
     check(typeof b.projectId==="string","请选择本机作品",400);
@@ -133,10 +134,37 @@ class AgentResults{
       const checkedAt=new Date().toISOString(),ticket=randomUUID();
       const contributors=p.jobs.filter(j=>current(p,j)).map(j=>j.agent.id);
       if(this.previews.size>=32)this.previews.delete(this.previews.keys().next().value);
+      const credit=!classroom&&proof.state==="published"&&proof.activity?.available?contributions(p):null;
+      const adopted=credit?.draft?credit.rows.filter(r=>r.adopted).map(r=>r.slot):[];
+      const activity=adopted.length?{...proof.activity,adopted}:null;
       this.previews.set(p.id,{ticket,checkedAt,state:proof.state,expires:Date.now()+300000,
+        ...(activity?{proof,session:b.session,adopted}:{}),
         revision:p.revision,publication:p.published.id,epoch:roster.epoch,paused:roster.paused});
       return {platform,version:p.published.version,checkedAt,ticket,contributors,
-        state:proof.state,workId:proof.workId,revision:proof.revision,total:classroom?20:9};
+        state:proof.state,workId:proof.workId,revision:proof.revision,total:classroom?20:9,
+        ...(activity?{activity}:{})};
+    }finally{this.busy=false;}
+  }
+  async activity(b){
+    check(typeof b.projectId==="string","请选择本机作品",400);
+    check(!this.busy,"正在处理回执，请稍后再试",423);
+    const p=this.store.read(b.projectId),v=this.previews.get(p.id),roster=this.agents.roster();
+    edition(p,b);
+    check(b.confirm===true && ["submit","withdraw"].includes(b.intent) && v?.proof &&
+      v.ticket===b.ticket && v.revision===p.revision && v.publication===b.publication && v.expires>Date.now(),
+      "请在核对本人上架原作后单独确认这条动态。",403);
+    if(b.intent==="submit")check(!v.paused&&!roster.paused&&v.epoch===roster.epoch,
+      "协作已暂停或授权已变化，请重新核对。",403);
+    // A confirmation can only be used once, including after an uncertain response.
+    this.previews.delete(p.id);
+    this.busy=true;
+    try{
+      return await this.academy.activity(v.session,v.proof,b.intent,v.adopted);
+    }catch(e){
+      const code=/HTTP (401|403|404|409|429)\b/.exec(e.message)?.[1];
+      fail(({401:"连接已过期，请重新核对本人投稿。",403:"当前账号或该版动态不可操作。",404:"当前作品或动态暂不可用。",
+        409:"原作或动态状态已变化，请重新核对。",429:"送审较频繁或队列已满，请稍后核对已有动态。"})[code]||
+        "动态结果待确认，请重新核对本人投稿，不要重复送审。",Number(code)||502);
     }finally{this.busy=false;}
   }
   share(action,b){

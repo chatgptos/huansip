@@ -772,7 +772,7 @@ window.skinPanel=function({api,el,src,projects,openProject}){
         legal.append(el("a",title,{href:info.origin+href,target:"_blank",rel:"noopener noreferrer"}));
       panel.append(legal);
       const agree=consent(panel,"我已阅读并同意学院用户协议和隐私政策。");
-      note(readOnly?"只查询本人投稿和装扮进度，不会上传、送审或修改作品。":"只匹配本人已审核通过且原图一致的作品，不会新建宠物。");
+      note(lookup?"连接后核对本人投稿。制作动态需单独确认，关闭核对结果即断开。":readOnly?"只查询本人投稿和装扮进度，不会上传、送审或修改作品。":"只匹配本人已审核通过且原图一致的作品，不会新建宠物。");
       actions.replaceChildren(command("连接学院账号",async()=>{
         if(!user.value.trim()||!credential.value||!agree.checked)return note("请填写主账号和密码，并勾选协议。",true);
         note("正在核对本人原作…");
@@ -800,6 +800,11 @@ window.skinPanel=function({api,el,src,projects,openProject}){
         title.append(node("strong","",(child?"装扮 · ":"")+p.name),node("span","ward-project-state "+p.state,labels[p.state]||labels.unknown));
         const counts="形态图 "+p.images+"/5"+(child?"":"　动作视频 "+p.videos+"/4");
         row.append(title,node("p","ward-project-media",counts));
+        const a=p.activity;
+        if(a && a.status!=="new"){
+          const label={pending:"待审核",published:"审核通过",withdrawn:"已撤回",rejected:"已退回",removed:"已下架"};
+          row.append(node("p","ward-project-media","AI 制作动态 · "+label[a.status]+(a.available?"":" · 暂不展示")));
+        }
         if(p.reason)row.append(node("p","ward-error","退回原因　"+p.reason));
         const details=node("details","");
         details.append(node("summary","","作品编号"+(p.revision?" · 版本 "+p.revision:"")),node("code","",p.id));
@@ -812,7 +817,15 @@ window.skinPanel=function({api,el,src,projects,openProject}){
         if(lookup && p.images===5 && p.videos===4)original.append(command("与本机版本核对",async()=>{
           note("正在核对原作编号、版本与 9 份素材…");
           const result=await lookup.read(session,p.id);
-          if(live()){dialog.close();lookup.show(result);}
+          if(live()){
+            const next=lookup.show(result);
+            if(result.activity && next?.open){
+              // Keep this existing owner connection only until the receipt is closed.
+              dialog.onclose=()=>{window.removeEventListener("hashchange",leave);dialog.remove();};
+              next.addEventListener("close",disconnect,{once:true});
+            }
+            dialog.close();
+          }
         }));
         for(const outfit of p.outfits)original.append(card(outfit,true));
         panel.append(original);

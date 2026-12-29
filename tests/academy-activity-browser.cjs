@@ -1,0 +1,94 @@
+"use strict";
+// Optional loopback-only integration. Installation receipt is synthetic, API and SQL are real.
+const path=require("node:path"),assert=require("node:assert/strict");
+const {once}=require("node:events"),{randomUUID}=require("node:crypto");
+module.exports=async function({browser,child,page,ss,btn,modal,shot,shots}){
+  assert.equal(process.env.HS_TEST_FIXTURE,"isolated");
+  assert.equal(process.env.NODE_ENV,"test");
+  const {start}=require(path.resolve(process.env.HS_S4_ROOT,"ops/academy-outfit-local.cjs"));
+  const {pages}=require("./creator-academy-browser.cjs");
+  const ipc=async body=>{
+    const promise=once(child,"message",{signal:AbortSignal.timeout(6000)});
+    child.send(body);return (await promise)[0];
+  };
+  const {fixture}=await ipc({askFixture:true});
+  const hashes=["egg","baby","juvenile","adult","ultimate"].map(k=>fixture.assets[k].sha256);
+  const t=await start(hashes,"青竹狸",{creators:true,activityFixture:fixture});
+  const tabs=[],errors=[];
+  try{
+    const {people,origin,post}=t;
+    const feed=async()=> (await post("other","creator/activity-feed")).items;
+    assert((await ipc({loopback:origin,key:people.author})).linked);
+    await post("unauthorized","creator/activity-submit",{},401);
+    await post("author","creator/activity-queue",{},403);
+    await post("author","creator/activity-feed",{},404,true);
+    const render=pages(browser,t,errors);
+    const open=async()=>{
+      await btn(page,"核对投稿结果").click();
+      await ss.getByLabel("学院主账号").fill("仅限隔离");
+      await ss.getByLabel("学院密码").fill(randomUUID());
+      await ss.getByRole("checkbox").check();
+      await btn(ss,"连接学院账号").click();
+      await btn(ss,"与本机版本核对").click();
+      await modal.locator(".agent-credit").waitFor();
+    };
+    const done=async()=>{await btn(modal,"完成").click();await modal.waitFor({state:"hidden"});};
+    await open();
+    await btn(modal,"预览并送审").click();
+    const submit=btn(modal,"确认送审");
+    assert(await submit.isDisabled());
+    await btn(modal,"返回核对结果").click();
+    assert.deepEqual(await feed(),[]);
+    assert.equal((await post("admin","creator/activity-queue")).items.length,0);
+    await btn(modal,"预览并送审").click();
+    await modal.getByRole("checkbox").check();
+    await shot("studio-activity-confirm",modal);
+    await submit.click();
+    await modal.getByText(/学院已收到/).waitFor();await done();
+    assert.deepEqual(await feed(),[]);
+    const draft=(await post("admin","creator/activity-queue")).items;
+    assert.equal(draft.length,1);
+    assert.deepEqual(draft[0].slots,["adult","feeding"]);
+    const admin=await render("admin",false,false);tabs.push(admin.tab);
+    await admin.click("审核动态");
+    await btn(admin.panel,"通过展示").waitFor();
+    await admin.snap("academy-review");
+    await admin.click("通过展示");
+    await admin.click("确认通过展示");
+    await admin.panel.getByText(/没有待审核/).waitFor();
+    const rows=await feed();
+    assert.deepEqual(rows.map(r=>r.slots),[draft[0].slots]);
+    assert.deepEqual(Object.keys(rows[0]).sort(),["at","petId","slots"]);
+    const viewer=await render("other",true,true);tabs.push(viewer.tab);
+    assert.equal(await btn(viewer.panel,"审核动态").count(),0);
+    await viewer.click("制作动态");await viewer.panel.getByText("喂养视频",{exact:true}).waitFor();
+    await viewer.snap("academy-feed-mobile");
+    await viewer.click("查看作品");
+    await viewer.tab.locator("dialog[open]").getByText(/青竹狸/).first().waitFor();
+    await viewer.tab.keyboard.press("Escape");
+    await page.setViewportSize({width:390,height:844});
+    await open();
+    await modal.locator(".agent-credit").getByText("审核通过",{exact:true}).waitFor();
+    await shot("studio-activity-result-mobile",modal);
+    await btn(modal,"撤回动态").click();
+    assert(await btn(modal,"确认撤回").isDisabled());
+    await modal.getByRole("checkbox").check();await btn(modal,"确认撤回").click();
+    await modal.getByText(/动态已撤回/).waitFor();
+    await done();
+    await viewer.click("刷新动态");
+    await viewer.panel.getByText(/暂时没有可展示/).waitFor();
+    assert.deepEqual(await feed(),[]);
+    const project=(await post("author","creator/projects")).items[0];
+    assert.equal(project.activity.status,"withdrawn");
+    assert.equal(project.state,"published");
+    await page.setViewportSize({width:1360,height:890});
+    assert.deepEqual(errors,[]);
+    console.log("PASS local Academy + studio. Separate consent, MySQL moderation, mobile reader, owner withdrawal, no project change.");
+  }catch(e){
+    for(const [i,p] of tabs.entries())await p.screenshot({path:path.join(shots,"debug-"+i+".png")}).catch(()=>{});
+    throw e;
+  }finally{
+    for(const tab of tabs)await tab.close();
+    await t.close();
+  }
+};

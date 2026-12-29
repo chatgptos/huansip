@@ -408,3 +408,57 @@ for(const target of ["academy","classroom"])test("local contribution preserves "
   const bad=await read();
   assert.equal(bad.unmatched,1);assert.equal(bad.rows.length,0);
 });
+
+test("activity only after verified publication, isolated consent, derived slots, stop, expiry and unknown outcomes", async t=>{
+  const {s,d,p,version,key}=editionFixture(t);
+  const hs=new AcademyOutfits({}), handler=new AgentResults(d,null,hs);
+  const workId=randomUUID(),session=randomUUID(),token=randomUUID();
+  const row={id:workId,name:p.name,revision:15,state:"published",petId:"current",images:5,videos:4,outfits:[]};
+  const proof={...row,state:"approved",assets:Object.fromEntries(p.assets.map(a=>[a.slot,{bytes:a.bytes,sha256:a.sha256}]))};
+  hs.sessions.set(session,{id:session,token,local:null});
+  t.after(()=>clearTimeout(hs.sessions.get(session)?.timer));
+  const adopted=p.jobs.find(j=>j.agent).slot, requests=[];
+  let drop=false;
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    assert.equal(options.headers.Authorization,"Bearer "+token);
+    const r=new URL(url).pathname;
+    const send=data=>Response.json({code:0,data});
+    if(r.endsWith("creator/projects"))return send({items:[row]});
+    if(r.endsWith("owner/detail"))return send(proof);
+    const body=JSON.parse(options.body);requests.push(body);
+    const old=row.activity;
+    if(r.endsWith("/activity-submit")){
+      row.activity={...old,id:randomUUID(),slots:body.slots,revision:old.revision+1,status:"pending"};
+      if(drop)throw Error("unconfirmed");
+      return send(row.activity);
+    }
+    assert(r.endsWith("/activity-withdraw"));
+    assert.equal(body.id,old.id);
+    row.activity={...old,status:"withdrawn",revision:old.revision+1};return send(row.activity);
+  });
+  const check=()=>handler.dispatch("result",{...version(),session,workId});
+  const post=(r,patch={})=>handler.dispatch("activity",{...version(),ticket:r.ticket,confirm:true,intent:"submit",...patch});
+  await assert.rejects(post(await check()),{status:403});
+  row.activity={protocol:1,status:"new",revision:0,slots:[],available:true};
+  const first=await check();
+  assert(!JSON.stringify(first).includes(token));
+  assert.deepEqual(first.activity.adopted,[adopted]);
+  await assert.rejects(post(first,{confirm:false}),{status:403});
+  handler.previews.get(p.id).expires=0;
+  await assert.rejects(post(first),{status:403});
+  const second=await check();d.owner("pause",{});d.owner("resume",{});
+  await assert.rejects(post(second),{status:403});
+  assert.equal(requests.length,0);
+  const fresh=await check();drop=true;
+  await assert.rejects(post(fresh,{slots:["egg","feeding"],workId:randomUUID(),label:"private"}),{status:502});
+  await assert.rejects(post(fresh),{status:403});
+  assert.deepEqual(requests,[{protocol:1,confirmed:true,work:workId,revision:0,slots:[adopted],version:15,disclosure:"author-ai-v1"}]);
+  const pending=await check();
+  assert.equal(pending.activity.status,"pending");
+  d.owner("pause",{});
+  const receipt=await post(pending,{intent:"withdraw"});
+  assert.equal(receipt.status,"withdrawn");
+  assert.equal(requests.length,2);
+  assert(!d.inbox(key).items.some(j=>j.platformResult));
+  assert.equal(s.read(p.id).revision,p.revision);
+});

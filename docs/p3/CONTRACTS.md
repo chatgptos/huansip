@@ -1,5 +1,9 @@
 # S3 · P3-02、03、04 · 本机皮肤 v1
 
+**S5 · P3-05/07 · academyActivity v1**　生产台同源 POST `/api/agents/v1/activity`，需要本地防伪凭据。只接受作者的已核对版本 projectId、revision、publication、一次性五分钟 ticket、intent（submit 或 withdraw）和 confirm=true。工作位、Harness、CLI 无此权限。目标作品、参与环节与账号从服务端核对结果提取，拒绝超期版本和暂停后的新提交。结果含动态编号及状态，错误用 AGENT_ 加 HTTP 状态。结果未知时先重新读取，禁止自动重试。
+
+学院沿用本人主账号连接，关闭核对窗口时断开。原作列表可选 activity.protocol=1。新写入只走创作者接口 activity-submit 或 activity-withdraw，单独处理动态修订、作者声明和审核。公开视图只关联对应作品、环节和时间。资格由站点按安装版本、权属和可见性控制。缺少能力时仍可核对原稿、复制本机动态和分享限时状态。
+
 **S5 · P3-07**　POST /api/agents/v1/contributions 仅同源本人查看，参数 projectId 和 revision。local-delivery-v1 按任务授权、交付人、槽和素材号关联，一项只算一次。版本号引用展示历史，当前采用沿用原版本授权核对。回读不触发素材扫描、计分或外站请求。动态草稿只含名称、本机版本和采用数，复制前复查版本。受限助手不能读取贡献明细。
 
 **S5 · P3-02/05 批次**　同源本人 POST /api/agents/v1/assign-batch，projectId、revision、confirm=true、minutes 和 tasks 数组（2–20 个不同任务，各有 jobId、workerId）。复用原项目锁和单次原子保存。每项单独校验能力、依赖与在途占用，失败不留部分授权。POST /api/agents/v1/revoke-batch 绑定 projectId、batch 和 confirm=true，只释放未交还项。agent-next 或 pet_agent_next 只接受指定项目和批号，按绑定身份在原写锁内优先接续，再按项目顺序领下一项。原 grant 和 agent-upload 交付。无付款和投稿权限。

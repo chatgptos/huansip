@@ -237,6 +237,8 @@ async function run(){
     await page.locator(".agent-sharing").waitFor({state:"hidden"});
     assert(!(await bridge.status()).items[0].platformResult);
     console.log("PASS Offline fixtures. Owner-only Class original 20-slot private draft with transformed receipts, Academy 5+4 review vs publish, selected agent, revoke.");
+    if(process.env.HS_TEST_FIXTURE==="isolated")
+      await require("./academy-activity-browser.cjs")({browser,child,page,ss,btn,modal,shot,shots});
     await teamCheck();
     async function teamCheck(){
     // A fresh local project, with two paired clients and no production calls.

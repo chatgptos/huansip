@@ -40,6 +40,16 @@ async function policy(readOnly=false){
   return {origin:official,consent,agreement,seal:digest([consent,readOnly?'projects':agreement.sha256])};
 }
 // Read only the authenticated creator's summaries. Never infer ownership from a name or local publish flag.
+const creditSlots=[...slots,'feeding','petting','bathing','evolution'];
+function creditSummary(a) {
+  if(a?.protocol!==1 || !['new','pending','published','withdrawn','rejected','removed'].includes(a.status) ||
+      !Number.isSafeInteger(a.revision) || a.revision<0 || !Array.isArray(a.slots) ||
+      !a.slots.every(s=>creditSlots.includes(s)) || new Set(a.slots).size!==a.slots.length ||
+      (a.status!=='new' && (!uid(a.id)||!a.slots.length))) return;
+  return {protocol:1,status:a.status,id:a.status==='new'?null:a.id,revision:a.revision,
+    slots:creditSlots.filter(s=>a.slots.includes(s)),available:a.available===true,
+    reason:['scope','changed','source'].includes(a.reason)?a.reason:null};
+}
 function projectSummary(p,child=false){
   const valid=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
   check(uid(p?.id)&&typeof p.name==='string'&&valid(p.images,5)&&valid(p.videos,4),'学院投稿摘要不完整，请刷新');
@@ -49,7 +59,8 @@ function projectSummary(p,child=false){
   if(child)return {...row,number:[2,3].includes(p.number)?p.number:null};
   check(Array.isArray(p.outfits)&&p.outfits.length<=2,'学院装扮摘要不完整，请刷新');
   const petId=state==='published'&&typeof p.petId==='string'?p.petId.slice(0,128):null;
-  return {...row,petId,outfits:p.outfits.map(o=>projectSummary(o,true))};
+  const activity=creditSummary(p.activity);
+  return {...row,petId,outfits:p.outfits.map(o=>projectSummary(o,true)),...(activity?{activity}:{})};
 }
 function item(s,p){
   const l=s.local,t=p.outfit;
@@ -124,7 +135,26 @@ class AcademyOutfits {
       (row.state==='published'?p.state==='approved'&&row.petId:p.state===row.state)&&
       rows.every(a=>p.assets?.[a.slot]?.sha256===a.sha256&&p.assets[a.slot].bytes===a.bytes),
       '学院原作的版本或九份素材与本机不一致，请核对原稿。');
-    return {workId:id,revision:row.revision,state:row.state};
+    const activity=row.state==='published'&&row.activity?.available?row.activity:null;
+    return {workId:id,revision:row.revision,state:row.state,...(activity?{activity}:{})};
+  }
+  async activity(session,proof,action,selected){
+    const s=this.sessions.get(session),a=proof.activity;
+    check(s?.local===null && s.token && a?.available && proof.state==='published','连接或作品状态已变化，请重新核对');
+    const submit=action==='submit',body={protocol:1,work:proof.workId,revision:a.revision,confirmed:true};
+    if(submit){
+      check(['new','withdrawn','rejected'].includes(a.status)&&selected.length>0,'请查看已有动态');
+      Object.assign(body,{slots:creditSlots.filter(k=>selected.includes(k)),version:proof.revision,disclosure:'author-ai-v1'});
+      check(body.slots.length===selected.length,'请核对已采用的制作环节');
+    }else{
+      check(action==='withdraw'&&uid(a.id)&&['pending','published'].includes(a.status),'当前动态不可撤回');
+      body.id=a.id;
+    }
+    const ack=creditSummary(await request(route+'creator/activity-'+action,s.token,body));
+    check(ack && ack.revision===a.revision+1 &&
+      (submit ? ack.status==='pending' && ack.slots.join()===body.slots.join() :
+        ack.id===a.id && ack.status==='withdrawn'),'动态回执待确认，请重新读取本人投稿');
+    return {status:ack.status,id:ack.id};
   }
   async list(s){
     const l=s.local;
