@@ -1,8 +1,15 @@
-# 幻兽生产台 · 0.9.0-rc.4
+# 幻兽生产台 · 0.9.0-rc.5
 
-[下载 Windows 候选包](huansip-0.9.0-rc.4-6af22c360f1f.zip) · [SHA-256](SHA256SUMS) · [AI 规则](https://raw.githubusercontent.com/chatgptos/huansip/6af22c360f1fe2a51dca50204a3167089f62f638/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/6af22c360f1fe2a51dca50204a3167089f62f638/references/agent-v1.json)
+[下载 Windows 候选包](huansip-0.9.0-rc.5-8bf2befec443.zip) · [SHA-256](SHA256SUMS) · [AI 规则](https://raw.githubusercontent.com/chatgptos/huansip/8bf2befec4433115304ddc07b703f4c8acbbf600/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/8bf2befec4433115304ddc07b703f4c8acbbf600/references/agent-v1.json)
 
-程序 `6af22c360f1fe2a51dca50204a3167089f62f638`，3,650,409 字节。原 13121 和作品库继续使用。两台电脑分别安装，工作区和配对身份分别保管。
+程序 `8bf2befec4433115304ddc07b703f4c8acbbf600`，3,654,904 字节。原 13121 和作品库继续使用。两台电脑分别安装，工作区和配对身份分别保管。
+
+## 在原窗口管理学院创作贡献
+
+1. 打开「发布中心 → 幻兽学院 → 我的学院投稿」，连接本人学院主账号。学院开放功能后才会出现贡献卡片。只有作者本人可以登记，助手无权操作。
+2. 已独立审核、权属核实且正式上架的完整原作，可以点「登记贡献」再确认。试行规则为每件 1 分，同作品或同一套九件素材只登记一次。点赞和动态不计分，贡献不可兑付。
+3. 在「查看贡献流水」核对记录。若被撤销，可选原因申诉一次。确认前可返回。中断时点「刷新状态」核对流水，勿重新上传或送审。管理员在学院「创作者小屋 → 贡献复核」处理。
+4. 本机与学院候选已隔离联测。正式开关仍由站点维护方管理。原有查询和制作不要求启用计分。
 
 ## 送审学院制作动态
 
@@ -29,9 +36,9 @@
 
 1. 沿用 Node.js 22+、Python 3.10+ 和 Pillow，视频沿用 FFmpeg 和 FFprobe，原浏览器功能沿用 Edge。DeepSeek Harness 为可选接入。
 2. 核对 ZIP 摘要，解压至新的短目录，例如 `D:\HS\S5`。在「启动生产台.cmd」旁设置 `workbench.local.json`，示例 `{"workspace":"D:/MyWorkshop/.pet-production"}`，替换为本机原有 studio.json 所在目录。保留旧版本。
-3. 待原任务结束再退出旧服务，双击「启动生产台.cmd」。不要让多个版本同时写同一目录。在[本机状态](http://127.0.0.1:13121/api/health)核对 0.9.0-rc.4、程序提交及 agentDesk、agentResults、academySubmission、agentBatches、agentContributions、academyActivity 均为 1。本机能力标记不代表站点已开放。
+3. 待原任务结束再退出旧服务，双击「启动生产台.cmd」。不要让多个版本同时写同一目录。在[本机状态](http://127.0.0.1:13121/api/health)核对 0.9.0-rc.5、程序提交及 agentDesk、agentResults、academySubmission、agentBatches、agentContributions、academyActivity、academyMerit 均为 1。本机能力标记不代表站点已开放。
 4. 需要回退时，先收回未交付的批次与单项任务，待其他任务保存后退出新版，再启动旧版。保留两边工作记录和未审核文件。暂停不会停止外部制作工具，需由使用者自行停止外部任务。
-5. [上一候选版 0.9.0-rc.3](huansip-0.9.0-rc.3-b0d017853876.zip)、[0.9.0-rc.2](huansip-0.9.0-rc.2-ee36b58bc56d.zip) 和 [0.9.0-rc.1](huansip-0.9.0-rc.1-c770ebf11940.zip) 保留。回退不撤销站点已受理的请求。已保存的新版本草稿与本机回执请保留，用本版恢复，勿重复投稿。
+5. [上一候选版 0.9.0-rc.4](huansip-0.9.0-rc.4-6af22c360f1f.zip)、[0.9.0-rc.3](huansip-0.9.0-rc.3-b0d017853876.zip)、[0.9.0-rc.2](huansip-0.9.0-rc.2-ee36b58bc56d.zip) 和 [0.9.0-rc.1](huansip-0.9.0-rc.1-c770ebf11940.zip) 保留。回退不撤销站点已受理的请求。已保存的新版本草稿与本机回执请保留，用本版恢复，勿重复投稿。
 
 ## 第一次分配
 
