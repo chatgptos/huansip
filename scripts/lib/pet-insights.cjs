@@ -331,6 +331,9 @@ class PetInsights {
       }
       if(connection) connection.phase="detected";
       this.runs.set(channel,{id:result.run,key,connection,until:now+lifetime,
+        auto:new Map(result.rows.filter(r=>r.link==="edition").map(r=>[r.id,r.localId])),
+        visible:new Set(result.rows.filter(r=>platform==="classroom"?
+          r.visibility==="published"&&r.live===true:r.visibility==="catalog").map(r=>r.id)),
         feedbackScope:platform==="academy" && data.admin===true ? data.scope : null,
         works:new Set(result.rows.map(row=>row.id))});
       current.canReadFeedback=data.admin===true && !withFeedback;
@@ -354,6 +357,33 @@ class PetInsights {
     } finally {
       if(current.state==="reading") current.state="complete";
     }
+  }
+  // No fresh collection, account totals, raw feedback or client-supplied metric values.
+  agentChoices(p) {
+    const platform=p.target||"academy", ticket=this.runs.get(platform),source=this.sources[platform];
+    if(!ticket||ticket.until<=this.clock()||!source?.ready()||ticket.connection!==source.connection?.()||
+        this.tasks.get(platform)?.state!=="complete")return [];
+    const file=fileFor(this.store,ticket.key,false);
+    if(!file)return [];
+    const index=readIndex(file,ticket.key);
+    if(index.run!==ticket.id||index.platform!==platform)return [];
+    const labels=metricLabels(platform), result=[];
+    for(const workId of ticket.visible) {
+      const k="work:"+workId;
+      const localId=Object.hasOwn(index.links,k)?index.links[k]:ticket.auto.get(workId);
+      if(localId!==p.id)continue;
+      const point=index.history[k]?.at(-1);
+      if(!point||point.at!==index.at)continue;
+      const counts={};
+      for(const field of Object.keys(labels)){
+        const value=point.values?.[field];
+        if(Number.isSafeInteger(value)&&value>=0)counts[field]=value;
+      }
+      if(!Object.keys(counts).length)continue;
+      const snapshot={platform,workId,at:point.at,counts};
+      result.push({snapshot,labels,seal:sha(JSON.stringify([p.id,ticket.id,snapshot]))});
+    }
+    return result;
   }
   link(platform,{run,workId,projectId}) {
     const ticket=this.runs.get(platform);

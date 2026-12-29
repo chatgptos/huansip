@@ -79,7 +79,7 @@
   },
   "feedback": {
     "local": "agent-inbox",
-    "remote": "owner only",
+    "remote": "optional owner-selected work aggregate at claim only",
     "points": "not-issued"
   }
 }

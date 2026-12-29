@@ -76,18 +76,40 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
     for(const value of [15,60,240])time.append(el("option",value===15?"15 分钟":(value/60)+" 小时",{value}));
     time.value="60";
     const field=(title,input)=>{const l=el("label",title);l.append(input);return l;};
+    const reference=el("select",null,{"aria-label":"附带本作反馈"});
+    reference.append(el("option","不附带平台数据",{value:""}));
+    const feedback=el("div",null,{class:"agent-feedback"});
+    const snapshot=el("p","正在核对已关联的读数…");
+    feedback.append(snapshot);
+    owner("references",{projectId:p.id}).then(({choices})=>{
+      if(!d.open)return;
+      if(!choices.length){
+        snapshot.textContent="如需附带参考，请先在数据中心更新并关联本站已公开的作品。";
+        return;
+      }
+      for(const {snapshot:s,labels,seal} of choices){
+        const counts=Object.entries(s.counts).map(([key,n])=>labels[key]+" "+n).join("、");
+        reference.append(el("option",(s.platform==="classroom"?"Class":"学院")+" · "+s.workId+" · "+counts,{value:seal}));
+      }
+      feedback.replaceChildren(field("附带本作反馈（可选）",reference),snapshot);
+      reference.onchange=()=>{
+        const s=choices.find(t=>t.seal===reference.value)?.snapshot;
+        snapshot.textContent=s?"仅附此作品编号和上列汇总，采集于 "+new Date(s.at).toLocaleString()+"。交回或收回后清除任务内读数。":"仅提供制作要求和已审参考图，不附带平台反馈。";
+      };
+      reference.onchange();
+    }).catch(()=>{snapshot.textContent="当前读数暂不可用，可以不附带数据继续制作。";});
     const hint=el("div",null,{class:"agent-help"});
     hint.append(el("strong","授权范围"),el("p","允许读取这一项的制作要求和已审参考图，交回一份待审文件。请核对配对编号。"),
       el("p","没有付款、审核或发布权限。可随时收回。"));
     const foot=el("footer");
     foot.append(button("取消",()=>d.close()),button("确认分配",async()=>{
-      const result=await owner("assign",{projectId:p.id,jobId:j.id,workerId:worker.value,minutes:Number(time.value),revision:p.revision,confirm:true});
+      const result=await owner("assign",{projectId:p.id,jobId:j.id,workerId:worker.value,minutes:Number(time.value),revision:p.revision,confirm:true,...(reference.value?{reference:reference.value}:{})});
       d.close();
       await load();
       const next=project()?.jobs.find(t=>t.agent?.id===result.agent.id);
       if(next&&pending(next))share(next);
     },"primary"));
-    d.append(field("接手工作位",worker),field("授权时长",time),hint,foot);
+    d.append(field("接手工作位",worker),field("授权时长",time),feedback,hint,foot);
     worker.focus();
   }
   function share(j){
@@ -188,7 +210,7 @@ window.agentPanel=function({api,el,button,copy,load,message,project,openProject,
         }
       }
       for(const a of p.assets)if(a.agent&&a.review?.state==="pending")review++;
-      for(const e of p.events.slice(-30)){
+      for(const e of (p.events||[]).slice(-30)){
         if(!e.grant)continue;
         const action={"agent-assigned":"分配任务","agent-claimed":"接手任务","agent-revoked":"收回任务","artifact-attached":"交回素材"}[e.type];
         if(action)logs.push({id:e.id,worker:e.worker,at:e.at,message:action+" · "+p.name+" · "+(jobs.get(e.jobId)?.label||"作品")});

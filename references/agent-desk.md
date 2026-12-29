@@ -35,3 +35,7 @@ node scripts/studio.cjs agent-upload --profile $profileFile --id $projectId --gr
 ## 权限边界
 
 拥有操作系统账号及任意命令执行权可直接读取本机文件。隔离协作应使用受限 Harness 配置及独立系统权限，只给受信客户端提供对应参考图、产物目录和三项工具。不要向非受信 Agent 开放本机终端、作者浏览器、完整工作区或通用插件。不得把私有配置随 Prompt 分享。
+
+## 作者选择的单作品反馈
+
+仅作者明确在分配时选择后，领取结果才会附一份 feedback。它只含 platform、workId、采集时间 at 和当天本次读取的 counts。学院 likes 是喜欢，Class support 是爱心、reservations 是预约。缺项表示未开放或未知，不推导个人喜好、销量或贡献积分。此摘要仅供这次选题，不代表获得站点账号权限，不附带评论或用户资料。

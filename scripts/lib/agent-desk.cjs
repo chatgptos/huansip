@@ -95,7 +95,7 @@ class AgentDesk {
       approved:items.filter(x=>x.review==="approved").length}};
   }
   // Only called by the same-origin owner controls. No worker endpoint issues grants.
-  owner(action,b){
+  owner(action,b,insights){
     if(action==="pause"||action==="resume"){
       return this.store.lock(()=>{
         const d=this.workers.read();
@@ -126,9 +126,15 @@ class AgentDesk {
         this.store.ready(p,j),"该任务尚未就绪或已被领取");
       const existing=this.store.current(p,j.kind,j.slot);
       assert(!existing||existing.review?.state==="rejected","已有产物，请通过审核和返工流程处理");
+      let feedback;
+      if(b.reference!==undefined){
+        assert(typeof b.reference==="string"&&b.reference.length===64,"请核对参考读数",400);
+        feedback=insights?.agentChoices(p).find(row=>row.seal===b.reference)?.snapshot;
+        assert(feedback,"该参考已失效。请回数据中心更新或取消附带。");
+      }
       j.status="assigned";j.worker=w.name;
       j.agent={id:crypto.randomUUID(),workerId:w.id,name:w.name,kind:w.kind,
-        state:"offered",scope:fingerprint(p,j),epoch:d.agentEpoch||0,assignedAt:now(),
+        ...(feedback?{feedback}:{}),state:"offered",scope:fingerprint(p,j),epoch:d.agentEpoch||0,assignedAt:now(),
         expiresAt:new Date(Date.now()+b.minutes*60000).toISOString()};
       return {type:"agent-assigned",jobId:j.id,grant:j.agent.id,workerId:w.id,worker:w.name,expiresAt:j.agent.expiresAt};
     });
@@ -157,7 +163,7 @@ class AgentDesk {
         j.agent.state="active";j.agent.claimedAt=now();
         this.store.save(p,{type:"agent-claimed",grant,jobId:j.id,worker:j.worker,workerId:j.agent.workerId});
       }
-      return {...summary(p,j),resume,prompt:j.prompt,references,
+      return {...summary(p,j),resume,prompt:j.prompt,references,...(j.agent.feedback?{feedback:j.agent.feedback}:{}),
         limits:{files:1,paidCredits:0,review:false,remoteSubmission:false}};
     });
   }

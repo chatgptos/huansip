@@ -31,3 +31,5 @@
 .agent-result.approved{color:#176447;background:#dcf7ed}
 .agent-result.rejected{color:#983045;background:#ffebef}
 @media(max-width:440px){.agent-delivery{gap:9px;padding:9px}.agent-result{padding:4px 6px}}
+
+.agent-feedback{color:#6c5c80;font-size:13px;line-height:1.6}.agent-feedback p{margin:5px 0}.agent-feedback select{max-width:100%;text-overflow:ellipsis}

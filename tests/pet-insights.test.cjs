@@ -649,3 +649,47 @@ test("History refuses private selectors, bogus endpoints and damaged or mismatch
   reset({...original,readings:undefined,intraday:undefined});
   assert.deepEqual((await read()).readings,[{at:last.at,count:1,totals:{support:10,reservations:0}}]);
 });
+
+test("S5 shares only a selected mapped numeric snapshot with a matching task",async t=>{
+  const f=setup(t);
+  const {AgentDesk}=require("../scripts/lib/agent-desk.cjs");
+  const {Workers}=require("../scripts/lib/workers.cjs");
+  const desk=new AgentDesk(new Workers(f.store));
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"pair-test-"));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const profile=path.join(dir,"user.agent.json");
+  const pair=desk.pair(profile,"StudioArt","image");
+  const p=f.store.read("fox"),j=p.jobs.find(a=>a.slot==="adult");
+  const opts={projectId:p.id,jobId:j.id,workerId:pair.id,minutes:60,revision:p.revision,confirm:true};
+  assert.deepEqual(f.center.agentChoices(p),[]);
+  const read=await f.center.dispatch("collect",academyBody);
+  const choices=f.center.agentChoices(p);
+  assert.equal(choices.length,1);
+  const reference=choices[0].seal;
+  const result=desk.owner("assign",{...opts,reference,counts:{likes:900}},f.center);
+  const grant=result.agent.id;
+  const got=desk.work(profile,p.id,grant).feedback;
+  assert.deepEqual(got,{platform:"academy",at:read.at,workId:aid,counts:{likes:4}});
+  assert(!JSON.stringify(desk.inbox(profile)).includes("likes"));
+  assert(!JSON.stringify(f.store.publicationRecord(f.store.read(p.id),[]).manifest).includes("likes"));
+  desk.owner("revoke",{projectId:p.id,jobId:j.id,grant});
+  assert(!JSON.stringify(f.store.read(p.id)).includes("likes"));
+  f.step(16*60*1000);
+  assert.deepEqual(f.center.agentChoices(p),[]);
+  opts.revision=f.store.read(p.id).revision;
+  assert.throws(()=>desk.owner("assign",{...opts,reference},f.center),/失效/);
+  const noRef=desk.owner("assign",opts,f.center);
+  assert(!desk.work(profile,p.id,noRef.agent.id).feedback);
+});
+test("S5 excludes private, non-live, unrelated and stale Class reads; zero survives",async t=>{
+  const f=setup(t),p=f.store.create({id:"caa",name:"同名",identity:"Only explicit mappings are used",target:"classroom"});
+  const first=await f.center.dispatch("collect",classBody);
+  await f.center.dispatch("link",{...classBody,projectId:p.id,workId:cid,run:first.run});
+  assert.deepEqual(f.center.agentChoices(p),[]);
+  f.remote.live=true;f.remote.review_status="approved";f.step();
+  const next=await f.center.dispatch("collect",classBody);
+  assert.deepEqual(f.center.agentChoices(p)[0].snapshot.counts,{support:0});
+  assert.deepEqual(f.center.agentChoices(f.store.read("fox")),[]);
+  await f.center.dispatch("link",{...classBody,projectId:null,workId:cid,run:next.run});
+  assert.deepEqual(f.center.agentChoices(p),[]);
+});

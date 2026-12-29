@@ -338,6 +338,7 @@ class Studio {
         masterAssetId: text(input.masterAssetId, 100) || null,
       };
       if(input[authorized]){
+        delete job.agent.feedback;
         job.agent.state="delivered";
         job.agent.assetId=asset.id;
         job.agent.deliveredAt=asset.createdAt;
