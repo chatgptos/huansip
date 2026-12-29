@@ -1,15 +1,23 @@
-# 幻兽生产台 · 0.9.0-rc.1
+# 幻兽生产台 · 0.9.0-rc.2
 
-[下载 Windows 候选包](huansip-0.9.0-rc.1-c770ebf11940.zip) · [SHA-256](SHA256SUMS) · [AI 规则](https://raw.githubusercontent.com/chatgptos/huansip/c770ebf11940f21b6a8e280f8b9debe211a4e811/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/c770ebf11940f21b6a8e280f8b9debe211a4e811/references/agent-v1.json)
+[下载 Windows 候选包](huansip-0.9.0-rc.2-ee36b58bc56d.zip) · [SHA-256](SHA256SUMS) · [AI 规则](https://raw.githubusercontent.com/chatgptos/huansip/ee36b58bc56d49d8011ce7a7f5d0449973058f7b/references/agent-desk.md) · [机器契约](https://raw.githubusercontent.com/chatgptos/huansip/ee36b58bc56d49d8011ce7a7f5d0449973058f7b/references/agent-v1.json)
 
-程序 `c770ebf11940f21b6a8e280f8b9debe211a4e811`，3,621,029 字节。原 13121 和作品库继续使用。两台电脑分别安装，工作区和配对身份分别保管。
+程序 `ee36b58bc56d49d8011ce7a7f5d0449973058f7b`，3,637,169 字节。原 13121 和作品库继续使用。两台电脑分别安装，工作区和配对身份分别保管。
+
+## 从本机作品到平台
+
+- 打开「发布中心 → 幻兽学院 → 核对投稿素材 → 准备存稿」。五张形态图、四段视频全部通过后，本人阅读协议、填写来源并验密，点「上传并保存私人草稿」。新建平台稿件会占用一个名额。已有公开版或同名原稿请先核对原号。
+- 上传中断，请用原机、原 Windows 用户和原入库版本点「继续原稿」。留好原工作区内的断点及授权。命令行建立的草稿请回到原命令和回执。授权过期或被撤销时请先查原稿。
+- 想送审时另点「核对并送审 → 确认送审」。审批状态与上架情况分开显示。见[学院投稿说明](../../references/agent-submission.md)。
+- 协作作品从「AI任务 → 前往发布中心」打开原平台。点「核对投稿结果」回读本人记录，默认仅本人查看。作者可勾选原交付者，分享一小时的状态，随时收回。平台能力与账号许可由各站单独核对。
 
 ## 安装与回退
 
 1. 沿用 Node.js 22+、Python 3.10+ 和 Pillow，视频沿用 FFmpeg 和 FFprobe，原浏览器功能沿用 Edge。DeepSeek Harness 为可选接入。
 2. 核对 ZIP 摘要，解压至新的短目录，例如 `D:\HS\S5`。在「启动生产台.cmd」旁设置 `workbench.local.json`，示例 `{"workspace":"D:/MyWorkshop/.pet-production"}`，替换为本机原有 studio.json 所在目录。保留旧版本。
-3. 待原任务结束再退出旧服务，双击「启动生产台.cmd」。不要让多个版本同时写同一目录。在[本机状态](http://127.0.0.1:13121/api/health)核对 0.9.0-rc.1、程序提交和 agentDesk=1。
+3. 待原任务结束再退出旧服务，双击「启动生产台.cmd」。不要让多个版本同时写同一目录。在[本机状态](http://127.0.0.1:13121/api/health)核对 0.9.0-rc.2、程序提交及 agentDesk、agentResults、academySubmission 均为 1。
 4. 需要回退时，先收回全部待交回的单项任务，待其他任务保存后退出新版，再启动旧版。保留两边工作记录和未审核文件。暂停不会停止外部制作工具，需由使用者自行停止外部任务。
+5. [上一候选版 0.9.0-rc.1](huansip-0.9.0-rc.1-c770ebf11940.zip) 保留。回退不撤销站点已受理的请求。已保存的新版本草稿与本机回执请保留，用本版恢复，勿重复投稿。
 
 ## 第一次分配
 
